@@ -1,0 +1,57 @@
+# =============================================================================
+# STRICTLY LOCAL — AI Agent Memory, Skills, Knowledge Graphs & Scratch Files
+# =============================================================================
+.agent/
+.agents/
+.gemini/
+.claude/
+.cursor/
+graphify-out/
+scratch/
+
+# =============================================================================
+# STRICTLY LOCAL — Private Business Data, Credentials, Databases & Backups
+# =============================================================================
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+admin_auth.json
+formator_config.json
+storage_location.json
+Waseem_Traders_Suite/backups/
+Waseem_Traders_Manual_Biller_Admin_Background/
+archive/
+*.xlsm
+*.xlsx
+*.xls
+*.csv
+*.lnk
+*.pdf
+
+# =============================================================================
+# Build Artifacts, Compiled Executables & Distribution Packages
+# =============================================================================
+build/
+dist/
+wt tools/
+*.exe
+*.zip
+*.bak
+*.old
+
+# =============================================================================
+# Python & OS Caches
+# =============================================================================
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+*.log
+.DS_Store
+Thumbs.db
+desktop.ini

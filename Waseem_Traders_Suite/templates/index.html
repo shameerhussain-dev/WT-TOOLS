@@ -1,0 +1,1749 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>WT Tools</title>
+    <link rel="stylesheet" href="/static/style.css?v=12">
+    <link rel="icon" type="image/x-icon" href="/static/app_icon.ico">
+</head>
+
+<body>
+    <div class="shell">
+        <aside class="sidebar">
+            <div class="brandmark">WT</div>
+            <h2 id="sideBrandTitle">WT Tools</h2>
+            <p class="muted" id="sideBrandSubtitle">BUSINESS SUITE</p>
+            <nav>
+                <button class="nav active" data-tab="dashboard">
+                    <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                        <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+                        <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+                        <rect x="14" y="14" width="7" height="7" rx="1"></rect>
+                        <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+                    </svg>
+                    <span>Dashboard</span>
+                </button>
+                <button class="nav" data-tab="invoice">
+                    <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                        <polyline points="14 2 14 8 20 8"></polyline>
+                        <line x1="12" y1="18" x2="12" y2="12"></line>
+                        <line x1="9" y1="15" x2="15" y2="15"></line>
+                    </svg>
+                    <span>New Invoice</span>
+                </button>
+                <button class="nav" data-tab="history">
+                    <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                        <polyline points="14 2 14 8 20 8"></polyline>
+                        <line x1="16" y1="13" x2="8" y2="13"></line>
+                        <line x1="16" y1="17" x2="8" y2="17"></line>
+                        <polyline points="10 9 9 9 8 9"></polyline>
+                    </svg>
+                    <span>Bill History</span>
+                </button>
+                <button class="nav" data-tab="customers">
+                    <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                        <circle cx="9" cy="7" r="4"></circle>
+                        <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+                        <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+                    </svg>
+                    <span>Customers</span>
+                </button>
+                <button class="nav" data-tab="distribution">
+                    <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                        <rect x="1" y="3" width="15" height="13"></rect>
+                        <polygon points="16 8 20 8 23 11 23 16 16 16 8"></polygon>
+                        <circle cx="5.5" cy="18.5" r="2.5"></circle>
+                        <circle cx="18.5" cy="18.5" r="2.5"></circle>
+                    </svg>
+                    <span>Distribution</span>
+                </button>
+                <button class="nav" data-tab="products">
+                    <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                        <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path>
+                        <line x1="7" y1="7" x2="7.01" y2="7"></line>
+                    </svg>
+                    <span>Products & Prices</span>
+                </button>
+                <button class="nav" data-tab="reports">
+                    <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                        <line x1="18" y1="20" x2="18" y2="10"></line>
+                        <line x1="12" y1="20" x2="12" y2="4"></line>
+                        <line x1="6" y1="20" x2="6" y2="14"></line>
+                    </svg>
+                    <span>Reports</span>
+                </button>
+                <button class="nav" data-tab="recovery">
+                    <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                        <polyline points="9 11 12 14 22 4"></polyline>
+                        <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
+                    </svg>
+                    <span>Salesman Recovery</span>
+                </button>
+                <button class="nav" data-tab="settings">
+                    <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                        <circle cx="12" cy="12" r="3"></circle>
+                        <path
+                            d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z">
+                        </path>
+                    </svg>
+                    <span>Settings</span>
+                </button>
+            </nav>
+            <div class="sidefoot">Private Office Desktop Application<br>Local SQLite Database Engine</div>
+        </aside>
+
+        <main>
+            <header>
+                <div>
+                    <small id="headerSubtitle">WASEEM TRADERS TANDA</small>
+                    <h1 id="pageTitle">Business Dashboard</h1>
+                </div>
+                <div class="status">
+                    <i></i> Local Desktop Engine Online
+                </div>
+            </header>
+
+            <!-- TAB 0: DASHBOARD -->
+            <section id="dashboard" class="tab show">
+                <!-- Time Window Filter Bar -->
+                <div class="dash-filter-bar">
+                    <div style="display:flex;align-items:center;gap:10px;">
+                        <span class="filter-label" style="font-size:12px;font-weight:700;color:#64748b;">VIEWING
+                            PERIOD:</span>
+                        <strong id="dashPeriodTitle"
+                            style="color:var(--navy);font-size:13.5px;background:#f1f5f9;padding:3px 10px;border-radius:6px;">This
+                            Month</strong>
+                    </div>
+                    <div class="time-filter-group" id="dashPeriodFilter">
+                        <button class="time-pill active" data-period="month">This Month</button>
+                        <button class="time-pill" data-period="week">This Week</button>
+                        <button class="time-pill" data-period="today">Today</button>
+                        <button class="time-pill" data-period="all">All Time</button>
+                    </div>
+                </div>
+
+                <!-- Metric Cards -->
+                <div class="cards four">
+                    <div class="metric">
+                        <span id="dashSalesLabel">THIS MONTH'S REVENUE</span>
+                        <strong id="dashSales">PKR 0.00</strong>
+                        <small id="dashSalesSub">Sales for selected period</small>
+                    </div>
+                    <div class="metric">
+                        <span id="dashBillsLabel">INVOICES GENERATED</span>
+                        <strong id="dashBills">0</strong>
+                        <small id="dashBillsSub">Processed in period</small>
+                    </div>
+                    <div class="metric">
+                        <span id="dashCustLabel">ACTIVE CUSTOMERS</span>
+                        <strong id="dashCustomers">0</strong>
+                        <small id="dashCustSub">Purchased in period</small>
+                    </div>
+                    <div class="metric">
+                        <span>CATALOG PRODUCTS</span>
+                        <strong id="dashProducts">0</strong>
+                        <small>Active brand SKUs</small>
+                    </div>
+                </div>
+
+                <!-- Quick Actions Bar -->
+                <div class="quick-actions">
+                    <button class="quick-btn" onclick="showTab('invoice')">
+                        <span class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                                <polyline points="14 2 14 8 20 8"></polyline>
+                                <line x1="12" y1="18" x2="12" y2="12"></line>
+                                <line x1="9" y1="15" x2="15" y2="15"></line>
+                            </svg></span>
+                        <div>
+                            <div>Create Invoice</div>
+                            <small class="muted">Generate & Print PDF</small>
+                        </div>
+                    </button>
+                    <button class="quick-btn" onclick="showTab('recovery')">
+                        <span class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                <polyline points="9 11 12 14 22 4"></polyline>
+                                <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
+                            </svg></span>
+                        <div>
+                            <div>Salesman Recovery</div>
+                            <small class="muted">Auto-format ERP reports</small>
+                        </div>
+                    </button>
+                    <button class="quick-btn" onclick="showTab('customers')">
+                        <span class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                                <circle cx="9" cy="7" r="4"></circle>
+                                <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+                                <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+                            </svg></span>
+                        <div>
+                            <div>Customers Directory</div>
+                            <small class="muted">View customer history</small>
+                        </div>
+                    </button>
+                    <button class="quick-btn" onclick="showTab('reports')">
+                        <span class="card-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                <line x1="18" y1="20" x2="18" y2="10"></line>
+                                <line x1="12" y1="20" x2="12" y2="4"></line>
+                                <line x1="6" y1="20" x2="6" y2="14"></line>
+                            </svg></span>
+                        <div>
+                            <div>Sales Reports</div>
+                            <small class="muted">Export customer CSV</small>
+                        </div>
+                    </button>
+                </div>
+
+                <!-- Detected Archive Alert Banner on Dashboard -->
+                <div id="dashArchiveBanner" class="banner-detected" style="display:none;">
+                    <div style="display:flex;align-items:center;gap:12px;">
+                        <span style="display:inline-flex;color:#b45309;"><svg class="nav-icon" viewBox="0 0 24 24"
+                                fill="none" stroke="currentColor">
+                                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+                            </svg></span>
+                        <div>
+                            <h4 style="margin:0;">Incoming ERP Recovery Archive Detected</h4>
+                            <p id="dashArchiveText" style="margin:2px 0 0;">Found new section export archive ready for
+                                formatting.</p>
+                        </div>
+                    </div>
+                    <button class="btn-purple" onclick="showTab('recovery')">Go to Recovery Formator →</button>
+                </div>
+
+                <!-- Two-Column Grid: Recent Invoices & Top Customers -->
+                <div class="dashboard-grid">
+                    <!-- Left: Recent Invoices Table -->
+                    <div class="panel">
+                        <div class="panelhead">
+                            <div>
+                                <h3>Recent Invoices</h3>
+                                <p class="muted">Latest billing activity recorded in system.</p>
+                            </div>
+                            <button class="secondary" onclick="showTab('history')">View All History →</button>
+                        </div>
+                        <div class="tablewrap">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Bill No.</th>
+                                        <th>Date</th>
+                                        <th>Customer</th>
+                                        <th class="right">Grand Total</th>
+                                        <th class="right">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="dashRecentBillsRows">
+                                    <tr>
+                                        <td colspan="5" class="muted">Loading recent bills...</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Right: Top Customers Leaderboard -->
+                    <div class="panel">
+                        <div class="panelhead">
+                            <div>
+                                <h3>Top Customers Leaderboard</h3>
+                                <p class="muted">Highest total purchase volume.</p>
+                            </div>
+                            <button class="secondary" onclick="showTab('customers')">Manage →</button>
+                        </div>
+                        <div class="tablewrap">
+                            <table style="min-width:100%;">
+                                <thead>
+                                    <tr>
+                                        <th>Customer</th>
+                                        <th class="right">Bills</th>
+                                        <th class="right">Total Purchases</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="dashTopCustomersRows">
+                                    <tr>
+                                        <td colspan="3" class="muted">Loading leaderboard...</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- TAB 1: INVOICING -->
+            <section id="invoice" class="tab">
+                <div id="editBillBanner" class="edit-bill-banner">
+                    <div id="editBillBannerText">Editing Undelivered Invoice</div>
+                    <button type="button" class="secondary" id="btnCancelEditBill" style="padding:6px 12px;font-size:12px;">Cancel Edit</button>
+                </div>
+                <div class="panel">
+                    <div class="formgrid" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr));">
+                        <label>Bill Date<input type="date" id="billDate"></label>
+                        <label>Bill No.<input id="billNo" readonly></label>
+                        <div class="customer-search-wrapper" style="grid-column:span 2;">
+                            <label>
+                                Customer / Shop Name (Progressive Search)
+                                <input id="customer" placeholder="Type shop / customer name..." autocomplete="off">
+                            </label>
+                            <div id="custDropdown" class="progressive-dropdown" style="display:none;"></div>
+                        </div>
+                        <label>Customer Code<input id="invCustCode" placeholder="Code (e.g. 1001)"></label>
+                        <label>Section / Beat
+                            <input id="invSection" list="invSectionList" placeholder="e.g. S-01 BAZAR">
+                            <datalist id="invSectionList"></datalist>
+                        </label>
+                        <label>Order Booker
+                            <select id="invBooker">
+                                <option value="">(Select Booker)</option>
+                            </select>
+                        </label>
+                        <label>Company
+                            <select id="invCompany">
+                                <option value="General">General</option>
+                            </select>
+                        </label>
+                        <label style="grid-column:span 2;">Address<input id="address" placeholder="Enter customer address"></label>
+                    </div>
+                </div>
+                <div class="panel">
+                    <div class="panelhead">
+                        <div>
+                            <h3>Bill Items</h3>
+                            <p class="muted">Select brand and product, then enter carton / unit quantity.</p>
+                        </div>
+                        <button class="primary" id="addLine">
+                            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                <line x1="12" y1="5" x2="12" y2="19"></line>
+                                <line x1="5" y1="12" x2="19" y2="12"></line>
+                            </svg>
+                            Add Product
+                        </button>
+                    </div>
+                    <div class="tablewrap">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>#</th>
+                                    <th>Brand (type to search)</th>
+                                    <th>SKU Description (type to search)</th>
+                                    <th>CTN Price</th>
+                                    <th>Unit Price</th>
+                                    <th>CTN Qty</th>
+                                    <th>Unit Qty</th>
+                                    <th>Amount</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody id="lines"></tbody>
+                        </table>
+                    </div>
+                    <div class="totalbar">
+                        <span>GRAND TOTAL</span>
+                        <strong id="grandTotal">0.00</strong>
+                    </div>
+                    <div class="actions">
+                        <button class="secondary" id="clearBill" style="margin-right:auto;">Clear</button>
+                        <button class="primary" id="saveBill">
+                            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                <polyline points="6 9 6 2 18 2 18 9"></polyline>
+                                <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
+                                <rect x="6" y="14" width="12" height="8"></rect>
+                            </svg>
+                            Save & Print Invoice
+                        </button>
+                        <button class="btn-green" id="saveBillOnly">
+                            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
+                                <polyline points="17 21 17 13 7 13 7 21"></polyline>
+                                <polyline points="7 3 7 8 15 8"></polyline>
+                            </svg>
+                            Only Save
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- TAB 2: BILL HISTORY -->
+            <section id="history" class="tab">
+                <div class="panel">
+                    <div class="panelhead">
+                        <div>
+                            <h3>Previous Bills</h3>
+                            <p class="muted">Search imported and newly generated invoices.</p>
+                        </div>
+                        <button class="secondary" onclick="openDesktopFolder('invoices')">
+                            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z">
+                                </path>
+                            </svg>
+                            Open Invoices Folder
+                        </button>
+                    </div>
+                    <!-- Quick Date & Status Filter Chips -->
+                    <div class="filter-chips-bar" id="histFilterChips">
+                        <span class="filter-label">Quick Filters:</span>
+                        <button class="filter-chip chip-pending" id="chipPendingDelivery" data-range="pending">Pending Delivery <span class="chip-badge" id="pendingDeliveryBadge">0</span></button>
+                        <button class="filter-chip" data-range="all">All Time</button>
+                        <button class="filter-chip" data-range="today">Today</button>
+                        <button class="filter-chip" data-range="yesterday">Yesterday</button>
+                        <button class="filter-chip" data-range="week">Last 7 Days</button>
+                        <button class="filter-chip active" data-range="month">This Month</button>
+                    </div>
+                    <div class="searchrow" style="max-width:100%;flex-wrap:wrap;">
+                        <input id="historySearch" placeholder="Live search bill no, customer, address, company, section, or booker..."
+                            autocomplete="off" style="min-width:240px;">
+                        <button class="primary" id="searchBills">Search</button>
+                        <button class="btn-green" id="deliverSelected" style="display:none;">Deliver Selected (0)</button>
+                        <button class="secondary" id="deliverAllPending" style="display:none;background:#fef3c7;color:#92400e;">Deliver All Pending</button>
+                        <button class="primary" id="printSelected">Print Selected (Merged PDF)</button>
+                        <button class="secondary" id="downloadSelected">Save Selected as ZIP</button>
+                    </div>
+                    <div class="hist-filters-row">
+                        <label>Status
+                            <select id="histStatus">
+                                <option value="">All Statuses</option>
+                                <option value="pending">Pending / Undelivered</option>
+                                <option value="delivered">Delivered</option>
+                                <option value="cancelled">Cancelled</option>
+                            </select>
+                        </label>
+                        <label>Company
+                            <select id="histCompany">
+                                <option value="">All companies</option>
+                            </select>
+                        </label>
+                        <label>Order Booker
+                            <select id="histBooker">
+                                <option value="">All order bookers</option>
+                            </select>
+                        </label>
+                        <label>Section
+                            <select id="histSection">
+                                <option value="">All sections</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div class="hist-filters-row">
+                        <label>From Date <input type="date" id="histStart"></label>
+                        <label>To Date <input type="date" id="histEnd"></label>
+                        <label>Sort Order
+                            <select id="histSort">
+                                <option value="date_desc" selected>Bill Date (Newest)</option>
+                                <option value="newest">Latest Created</option>
+                                <option value="date_asc">Bill Date (Oldest)</option>
+                                <option value="oldest">Oldest Created</option>
+                                <option value="amount_desc">Highest Amount</option>
+                                <option value="amount_asc">Lowest Amount</option>
+                                <option value="customer_asc">Customer (A-Z)</option>
+                            </select>
+                        </label>
+                        <label style="max-width:110px;">Per Page
+                            <select id="pageSize">
+                                <option value="25">25</option>
+                                <option value="50" selected>50</option>
+                                <option value="100">100</option>
+                                <option value="250">250</option>
+                            </select>
+                        </label>
+                        <button class="secondary" id="clearDates" style="height:38px;">Reset Filters</button>
+                    </div>
+                    <div class="selectall">
+                        <label><input type="checkbox" id="selectAllBills"> Select all shown bills</label>
+                        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;">
+                            <span id="selectedCount">0 selected</span>
+                            <div class="pager" style="display:flex;gap:6px;align-items:center;">
+                                <button class="secondary" id="prevPage">‹</button>
+                                <span id="pageInfo" style="font-size:12px;">Page 1</span>
+                                <button class="secondary" id="nextPage">›</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="tablewrap">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th style="width:34px;"><input type="checkbox" id="selectAllHeader"></th>
+                                    <th>Bill No.</th>
+                                    <th>Date</th>
+                                    <th>Customer</th>
+                                    <th>Company</th>
+                                    <th>Section</th>
+                                    <th>Booker</th>
+                                    <th>Status</th>
+                                    <th class="right">Grand Total</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="historyRows"></tbody>
+                        </table>
+                    </div>
+                    <div class="selectall" style="margin-top:14px;">
+                        <div></div>
+                        <div class="pager" style="display:flex;gap:6px;align-items:center;">
+                            <button class="secondary" id="prevPage2">‹</button>
+                            <span id="pageInfo2" style="font-size:12px;">Page 1</span>
+                            <button class="secondary" id="nextPage2">›</button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+                        <!-- TAB 4: CUSTOMER ACCOUNTS & HISTORY -->
+            <section id="customers" class="tab">
+                <div class="cards">
+                        <div class="metric">
+                            <span>TOTAL REGISTERED CUSTOMERS</span>
+                            <strong id="custTotalCount">0</strong>
+                            <small>Permanent customer profiles</small>
+                        </div>
+                        <div class="metric">
+                            <span>CUMULATIVE CUSTOMER PURCHASES</span>
+                            <strong id="custTotalSpend">PKR 0.00</strong>
+                            <small>All customer invoice totals</small>
+                        </div>
+                        <div class="metric">
+                            <span>TOP CUSTOMER SPENDER</span>
+                            <strong id="custTopSpender">-</strong>
+                            <small id="custTopSpenderAmount">PKR 0.00</small>
+                        </div>
+                    </div>
+
+                    <div class="panel">
+                        <div class="panelhead">
+                            <div>
+                                <h3>Customers Spend Leaderboard</h3>
+                                <p class="muted">Search customer records, inspect past invoices, or add customer profiles.</p>
+                            </div>
+                            <button class="primary" id="btnOpenNewCustomerModal">
+                                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                    <line x1="12" y1="5" x2="12" y2="19"></line>
+                                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                                </svg>
+                                Add New Customer Profile
+                            </button>
+                        </div>
+                        <div class="searchrow">
+                            <input id="customerSearch" placeholder="Search by customer name, address, or phone number...">
+                            <select id="customerSort" style="width:180px;">
+                                <option value="spent">Sort by Highest Sales</option>
+                                <option value="recent">Sort by Recent Invoices</option>
+                            </select>
+                            <button class="primary" id="btnSearchCustomers">Search</button>
+                            <button class="secondary" id="btnResetCustomers">Reset</button>
+                        </div>
+                        <div class="tablewrap">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>#</th>
+                                        <th>Customer Name</th>
+                                        <th>Address</th>
+                                        <th>Phone</th>
+                                        <th class="right">Total Invoices</th>
+                                        <th class="right">Total Spent (PKR)</th>
+                                        <th>Last Invoice Date</th>
+                                        <th class="right">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="customerRows">
+                                    <tr><td colspan="8" class="muted">Loading customers...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="selectall" style="margin-top:14px;">
+                            <span id="custPagerInfo">Showing customers</span>
+                            <div style="display:flex;gap:6px;">
+                                <button class="secondary" id="custPrevPage">‹</button>
+                                <button class="secondary" id="custNextPage">›</button>
+                            </div>
+                        </div>
+                    </div>
+            </section>
+
+            <!-- TAB 5: DISTRIBUTION & LOGISTICS MANAGEMENT -->
+            <section id="distribution" class="tab">
+                <!-- Sub-Navigation Tabs Bar -->
+                <div class="sub-nav-bar">
+                    <button class="sub-nav-btn active" data-subtab="subOutlets">Outlets Directory</button>
+                    <button class="sub-nav-btn" data-subtab="subImport">Bulk Import (Excel/CSV)</button>
+                    <button class="sub-nav-btn" data-subtab="subBookers">Order Bookers</button>
+                    <button class="sub-nav-btn" data-subtab="subSections">Distribution Sections</button>
+                    <button class="sub-nav-btn" data-subtab="subCompanies">Companies</button>
+                </div>
+
+                <!-- SUBTAB 1: OUTLETS DIRECTORY -->
+                <div id="subOutlets" class="subtab show">
+                    <div class="cards four">
+                        <div class="metric">
+                            <span>TOTAL REGISTERED OUTLETS</span>
+                            <strong id="outletsTotalCount">0</strong>
+                            <small>Master retail accounts</small>
+                        </div>
+                        <div class="metric">
+                            <span>ACTIVE SECTIONS / BEATS</span>
+                            <strong id="outletsSecCount">0</strong>
+                            <small>Distribution routes</small>
+                        </div>
+                        <div class="metric">
+                            <span>ORDER BOOKERS</span>
+                            <strong id="outletsBookerCount">0</strong>
+                            <small>Field salesmen</small>
+                        </div>
+                        <div class="metric">
+                            <span>COMPANIES / PRINCIPALS</span>
+                            <strong id="outletsCompCount">0</strong>
+                            <small>Partner companies</small>
+                        </div>
+                    </div>
+
+                    <div class="panel">
+                        <div class="panelhead">
+                            <div>
+                                <h3>Outlets Master Directory</h3>
+                                <p class="muted">Search across 954 outlets by Code, Name, Section, Booker, or Address.</p>
+                            </div>
+                            <div style="display:flex;gap:10px;">
+                                <button class="primary" id="btnOpenNewOutletModal">
+                                    <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                        <line x1="12" y1="5" x2="12" y2="19"></line>
+                                        <line x1="5" y1="12" x2="19" y2="12"></line>
+                                    </svg>
+                                    Add New Outlet
+                                </button>
+                                <button class="secondary" id="btnExportOutletsCsv">
+                                    <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                                        <polyline points="7 10 12 15 17 10"></polyline>
+                                        <line x1="12" y1="15" x2="12" y2="3"></line>
+                                    </svg>
+                                    Export CSV
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="searchrow" style="max-width:100%;flex-wrap:wrap;">
+                            <input id="oSearch" placeholder="Live progressive search by outlet code, shop name, address..." style="flex:2;min-width:240px;">
+                            <select id="oSecFilter" style="flex:1;min-width:160px;">
+                                <option value="">All Sections / Beats</option>
+                            </select>
+                            <select id="oBookerFilter" style="flex:1;min-width:150px;">
+                                <option value="">All Order Bookers</option>
+                            </select>
+                            <select id="oCompFilter" style="flex:1;min-width:140px;">
+                                <option value="">All Companies</option>
+                            </select>
+                            <button class="secondary" id="btnResetOutletFilters">Reset</button>
+                        </div>
+
+                        <div class="tablewrap">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th style="width:70px;">Code</th>
+                                        <th>Shop / Customer Name</th>
+                                        <th>Address</th>
+                                        <th>Section / Beat</th>
+                                        <th>Order Booker</th>
+                                        <th>Company</th>
+                                        <th>Phone</th>
+                                        <th class="right">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="outletRows">
+                                    <tr><td colspan="8" class="muted">Loading outlets...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="selectall" style="margin-top:14px;">
+                            <span id="outletPagerInfo">Showing outlets</span>
+                            <div class="pager" style="display:flex;gap:6px;align-items:center;">
+                                <button class="secondary" id="oPrevPage">‹</button>
+                                <span id="oPageInfo" style="font-size:12px;">Page 1</span>
+                                <button class="secondary" id="oNextPage">›</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- SUBTAB 2: BULK IMPORT OUTLETS (EXCEL / CSV) -->
+                <div id="subImport" class="subtab">
+                    <div class="panel">
+                        <div class="panelhead">
+                            <div>
+                                <h3>Bulk Import Outlets & Customers</h3>
+                                <p class="muted">Directly import hundreds of outlets from Excel (.xlsx) or CSV files with smart bilingual header mapping.</p>
+                            </div>
+                            <button class="secondary" id="btnDownloadOutletTemplate">
+                                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                                    <polyline points="7 10 12 15 17 10"></polyline>
+                                    <line x1="12" y1="15" x2="12" y2="3"></line>
+                                </svg>
+                                Download Sample Template (.xlsx)
+                            </button>
+                        </div>
+
+                        <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:16px;margin-bottom:18px;">
+                            <h4 style="margin:0 0 6px;color:#1e40af;">Bilingual & Intelligent Column Matching</h4>
+                            <p style="margin:0 0 8px;font-size:12.5px;color:#1e3a8a;line-height:1.5;">
+                                The system automatically recognizes columns in both English and Urdu:<br>
+                                <strong>Code / کوڈ</strong> • <strong>Name / Shop / نام / دکان</strong> • <strong>Address / پتہ</strong> • <strong>Section / Beat / سیکشن</strong> • <strong>Booker / آرڈر بکر</strong> • <strong>Company / کمپنی</strong> • <strong>Phone / فون</strong>
+                            </p>
+                            <small style="color:#2563eb;">Any new Sections or Order Bookers discovered during import are automatically provisioned and linked.</small>
+                        </div>
+
+                        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;margin-bottom:18px;">
+                            <div>
+                                <label style="margin-bottom:8px;">Import Conflict Mode
+                                    <select id="importConflictMode">
+                                        <option value="skip" selected>Skip (Keep existing outlets, add new)</option>
+                                        <option value="update">Update (Update name, address, beat)</option>
+                                        <option value="replace">Replace (Sync company outlets cleanly)</option>
+                                    </select>
+                                </label>
+                            </div>
+                            <div>
+                                <label style="margin-bottom:8px;">Target Company (Optional)
+                                    <input id="importCompany" list="companyOptions" placeholder="e.g. Lipton Tea (required for replace)">
+                                </label>
+                            </div>
+                            <div>
+                                <label style="margin-bottom:8px;">Select Excel or CSV File
+                                    <input type="file" id="outletsFileInput" accept=".xlsx,.xls,.csv,.txt">
+                                </label>
+                            </div>
+                        </div>
+
+                        <div style="display:flex;justify-content:flex-end;gap:10px;">
+                            <button class="primary" id="btnProcessOutletsImport" style="padding:11px 24px;">
+                                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                    <polyline points="16 16 12 12 8 16"></polyline>
+                                    <line x1="12" y1="12" x2="12" y2="21"></line>
+                                    <path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3"></path>
+                                </svg>
+                                Upload & Process Outlets
+                            </button>
+                        </div>
+
+                        <!-- Import Results Output Box -->
+                        <div id="importResultsBox" style="display:none;margin-top:20px;padding:16px;background:#f8fafc;border-radius:10px;border:1px solid #cbd5e1;">
+                            <h4 id="importResultTitle" style="margin:0 0 10px;color:var(--navy);">Import Results</h4>
+                            <div id="importResultMetrics" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-bottom:12px;"></div>
+                            <div id="importResultErrors" style="font-size:12px;color:#dc2626;max-height:160px;overflow-y:auto;display:none;"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- SUBTAB 3: ORDER BOOKERS -->
+                <div id="subBookers" class="subtab">
+                    <div class="panel">
+                        <div class="panelhead">
+                            <div>
+                                <h3>Order Bookers & Field Salesmen</h3>
+                                <p class="muted">Manage order bookers and view their assigned distribution beats.</p>
+                            </div>
+                        </div>
+                        <div class="tablewrap">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th style="width:60px;">ID</th>
+                                        <th>Booker Name</th>
+                                        <th>Phone</th>
+                                        <th>Assigned Beats / Sections</th>
+                                        <th class="right">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="bookerRows">
+                                    <tr><td colspan="5" class="muted">Loading bookers...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <form class="inlineform" id="newBookerForm" style="flex-direction:column;align-items:stretch;">
+                        <h4 id="bookerFormTitle">Add New Order Booker</h4>
+                        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                            <input id="newBookerName" placeholder="Full Booker Name (e.g. Ali Raza)" required style="flex:2;min-width:200px;">
+                            <input id="newBookerCode" placeholder="Code (e.g. B01)" style="flex:1;min-width:100px;">
+                            <input id="newBookerPhone" placeholder="Mobile / Contact No." style="flex:1;min-width:140px;">
+                        </div>
+                        <div style="margin-top:10px;">
+                            <label style="font-size:12px;font-weight:600;color:#64748b;display:block;margin-bottom:6px;">Assign Sections / Beats to this Booker:</label>
+                            <div id="bSections" class="chips" style="display:flex;flex-wrap:wrap;gap:6px;max-height:160px;overflow-y:auto;padding:10px;background:#f8fafc;border-radius:8px;border:1px solid #e2e8f0;"></div>
+                        </div>
+                        <div style="display:flex;gap:10px;margin-top:12px;">
+                            <button class="primary" type="submit" id="btnSaveBooker">
+                                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                    <line x1="12" y1="5" x2="12" y2="19"></line>
+                                    <line x1="5" y1="12" x2="19" y2="12"></line>
+                                </svg>
+                                Save Booker
+                            </button>
+                            <button class="secondary" type="button" id="btnCancelBooker" style="display:none;">Cancel Edit</button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- SUBTAB 4: DISTRIBUTION SECTIONS -->
+                <div id="subSections" class="subtab">
+                    <form class="inlineform" id="newSectionForm" style="margin-bottom:18px;">
+                        <h4>Add New Distribution Section / Beat</h4>
+                        <input id="newSectionName" placeholder="Section Name (e.g. S-01 BAZAR)" required>
+                        <select id="newSectionBooker" style="flex:1;min-width:140px;">
+                            <option value="">(Select Booker)</option>
+                        </select>
+                        <select id="newSectionCompany" style="flex:1;min-width:140px;">
+                            <option value="General">General</option>
+                        </select>
+                        <button class="primary" type="submit">
+                            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                <line x1="12" y1="5" x2="12" y2="19"></line>
+                                <line x1="5" y1="12" x2="19" y2="12"></line>
+                            </svg>
+                            Add Section
+                        </button>
+                    </form>
+                    <div class="panel">
+                        <div class="panelhead">
+                            <div>
+                                <h3>Distribution Sections / Beats</h3>
+                                <p class="muted">Manage delivery routes, geographic sectors, and booker mappings.</p>
+                            </div>
+                        </div>
+                        <div class="tablewrap">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th style="width:60px;">ID</th>
+                                        <th>Section / Beat Name</th>
+                                        <th>Assigned Order Booker</th>
+                                        <th>Company</th>
+                                        <th class="right">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="sectionRows">
+                                    <tr><td colspan="5" class="muted">Loading sections...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- SUBTAB 5: COMPANIES -->
+                <div id="subCompanies" class="subtab">
+                    <form class="inlineform" id="newCompanyForm" style="margin-bottom:18px;">
+                        <h4>Add More Principal Company</h4>
+                        <input id="newCompanyName" placeholder="New Company Name (e.g. Tapal Tea, Dalda, Nestle)" required>
+                        <button class="primary" type="submit">
+                            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                <line x1="12" y1="5" x2="12" y2="19"></line>
+                                <line x1="5" y1="12" x2="19" y2="12"></line>
+                            </svg>
+                            + Add Company
+                        </button>
+                    </form>
+                    <div class="panel">
+                        <div class="panelhead">
+                            <div>
+                                <h3>Principal Companies</h3>
+                                <p class="muted">Companies and principals distributing products through Waseem Traders.</p>
+                            </div>
+                        </div>
+                        <div class="tablewrap">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Company Name</th>
+                                        <th class="right">Total Outlets</th>
+                                        <th class="right">Total Linked Sections</th>
+                                        <th class="right" style="width:180px;">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="companyRows">
+                                    <tr><td colspan="4" class="muted">Loading companies...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- TAB 4: PRODUCTS & PRICES -->
+            <section id="products" class="tab">
+                <div class="addforms" style="margin-bottom:20px;">
+                    <form class="inlineform" id="brandForm">
+                        <h4>Add New Brand</h4>
+                        <input id="newBrand" placeholder="New Brand Name" required>
+                        <button class="primary" type="submit">
+                            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                <line x1="12" y1="5" x2="12" y2="19"></line>
+                                <line x1="5" y1="12" x2="19" y2="12"></line>
+                            </svg>
+                            Add Brand
+                        </button>
+                    </form>
+                    <form class="inlineform" id="skuForm">
+                        <h4>Add New SKU / Product</h4>
+                        <input id="skuBrand" list="brandOptions" placeholder="Select or type Brand" required>
+                        <datalist id="brandOptions"></datalist>
+                        <input id="newSku" placeholder="Unique SKU Description" required>
+                        <input id="newCtnPrice" type="number" step="any" placeholder="Carton Price" value="0">
+                        <input id="newUnitPrice" type="number" step="any" placeholder="Unit Price" value="0">
+                        <button class="primary" type="submit">
+                            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                <line x1="12" y1="5" x2="12" y2="19"></line>
+                                <line x1="5" y1="12" x2="19" y2="12"></line>
+                            </svg>
+                            Add Product
+                        </button>
+                    </form>
+                </div>
+                <div class="panel">
+                    <div class="panelhead">
+                        <div>
+                            <h3>Product Catalog & Master Prices</h3>
+                            <p class="muted">Search 241 SKUs or update master carton/unit price for future invoices.</p>
+                        </div>
+                    </div>
+                    <div class="searchrow">
+                        <input id="productSearch" placeholder="Search SKU or Brand name">
+                        <button class="primary" id="searchProducts">Search</button>
+                    </div>
+                    <div class="tablewrap">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Brand</th>
+                                    <th>SKU Description</th>
+                                    <th style="width:140px;">Carton Price</th>
+                                    <th style="width:140px;">Unit Price</th>
+                                    <th style="width:80px;">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="productRows"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- TAB 5: REPORTS -->
+            <section id="reports" class="tab">
+                <div class="cards">
+                    <div class="metric">
+                        <span>TOTAL INVOICES</span>
+                        <strong id="metricBills">0</strong>
+                    </div>
+                    <div class="metric">
+                        <span>TOTAL SALES VOLUME</span>
+                        <strong id="metricSales">PKR 0.00</strong>
+                    </div>
+                    <div class="metric">
+                        <span>ACTIVE CUSTOMERS</span>
+                        <strong id="metricCustomers">0</strong>
+                    </div>
+                </div>
+                <div class="panel">
+                    <div class="panelhead">
+                        <div>
+                            <h3>Customer-Wise Sales Analysis</h3>
+                            <p class="muted">Sales volume, invoice count, and percentage share per customer.</p>
+                        </div>
+                        <div style="display:flex;gap:10px;">
+                            <button class="secondary" id="csvCustReport">
+                                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                                    <polyline points="7 10 12 15 17 10"></polyline>
+                                    <line x1="12" y1="15" x2="12" y2="3"></line>
+                                </svg>
+                                Export CSV & Open in Excel
+                            </button>
+                            <button class="secondary" onclick="openDesktopFolder('exports')">
+                                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                    <path
+                                        d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z">
+                                    </path>
+                                </svg>
+                                Exports Folder
+                            </button>
+                        </div>
+                    </div>
+                    <div class="hist-filters-row">
+                        <label>Group By
+                            <select id="repGroup">
+                                <option value="customer" selected>Customer</option>
+                                <option value="company">Company</option>
+                                <option value="booker">Order Booker</option>
+                                <option value="section">Section / Beat</option>
+                            </select>
+                        </label>
+                        <label>Company
+                            <select id="repCompany">
+                                <option value="">All companies</option>
+                            </select>
+                        </label>
+                        <label>Order Booker
+                            <select id="repBooker">
+                                <option value="">All order bookers</option>
+                            </select>
+                        </label>
+                        <label>Section
+                            <select id="repSection">
+                                <option value="">All sections</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div class="hist-filters-row">
+                        <label>From Date <input type="date" id="repStart"></label>
+                        <label>To Date <input type="date" id="repEnd"></label>
+                        <label style="flex:1.4;">Filter Customer <input id="repCustomer" placeholder="Customer name"></label>
+                        <button class="primary" id="showCustReport" style="height:38px;">Generate Report</button>
+                        <button class="secondary" id="clearRep" style="height:38px;">Clear</button>
+                    </div>
+                    <div class="tablewrap">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>#</th>
+                                    <th id="repGroupColHeader">Customer Name</th>
+                                    <th class="right">Bills Count</th>
+                                    <th class="right">Total Sales (PKR)</th>
+                                    <th class="right">Sales Share %</th>
+                                    <th>Last Bill Date</th>
+                                </tr>
+                            </thead>
+                            <tbody id="custReportRows"></tbody>
+                            <tfoot id="custReportFoot"></tfoot>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- TAB 6: SALESMAN RECOVERY FORMATOR -->
+            <section id="recovery" class="tab">
+                <!-- Detected Archive Quick Action Banner -->
+                <div id="detectedArchiveCard" class="banner-detected" style="display:none;flex-wrap:wrap;gap:12px;">
+                    <div style="display:flex;align-items:center;gap:12px;flex:1;min-width:260px;">
+                        <span style="display:inline-flex;color:#b45309;"><svg class="nav-icon" viewBox="0 0 24 24"
+                                fill="none" stroke="currentColor">
+                                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+                            </svg></span>
+                        <div style="flex:1;">
+                            <h4 style="margin:0;">
+                                <span id="detectedTodayBadge" class="today-badge" style="display:none;">TODAY</span>
+                                <span id="detectedArchiveHeading">Incoming ERP Recovery File Detected</span>
+                            </h4>
+                            <p id="detectedArchiveText" style="margin:2px 0 0;">Found ERP section report ready for formatting.</p>
+                            <select id="detectedArchiveSelect" style="display:none;margin-top:8px;max-width:440px;padding:6px 9px;font-size:12px;"></select>
+                        </div>
+                    </div>
+                    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                        <button class="btn-purple" id="btnFormatDetected">
+                            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+                            </svg>
+                            Format Selected Now
+                        </button>
+                        <button class="btn-green" id="btnFormatAllToday" style="display:none;">
+                            Format All Today
+                        </button>
+                    </div>
+                </div>
+
+                <!-- HTML5 Drag & Drop Recovery Zone -->
+                <div class="panel">
+                    <div class="panelhead">
+                        <div>
+                            <h3>Format Section Reports</h3>
+                            <p class="muted">Transform raw ERP XLS exports into print-optimized Urdu recovery reports.</p>
+                        </div>
+                        <button class="secondary" id="btnOpenRecoveryFolder">
+                            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+                            </svg>
+                            Open Recovery Folder
+                        </button>
+                    </div>
+
+                    <div id="recDropZone" class="recovery-dropzone">
+                        <svg style="width:44px;height:44px;stroke:var(--blue);stroke-width:1.8;fill:none;margin-bottom:8px;" viewBox="0 0 24 24">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                            <polyline points="17 8 12 3 7 8"></polyline>
+                            <line x1="12" y1="3" x2="12" y2="15"></line>
+                        </svg>
+                        <h4 style="margin:0 0 4px;font-size:15px;color:var(--navy);">Drag & Drop ERP XLS / XLSX or ZIP File Here</h4>
+                        <p class="muted" style="margin:0 0 12px;">Or browse file from computer — instant processing directly in background worker</p>
+                        <input type="file" id="recFileInput" accept=".xlsx,.xls,.zip" style="display:none;">
+                        <button type="button" class="primary" id="btnBrowseRecFile">
+                            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                                <polyline points="14 2 14 8 20 8"></polyline>
+                            </svg>
+                            Browse Report File...
+                        </button>
+                        <div id="recUploadStatus" style="display:none;margin-top:12px;font-weight:600;font-size:13px;"></div>
+                    </div>
+
+                    <div class="recovery-actions-grid" style="margin-top:16px;">
+                        <button class="recovery-action-btn primary" id="btnPickSingle">
+                            <span style="display:flex;align-items:center;gap:6px;">
+                                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                                    <polyline points="14 2 14 8 20 8"></polyline>
+                                    <line x1="16" y1="13" x2="8" y2="13"></line>
+                                    <line x1="16" y1="17" x2="8" y2="17"></line>
+                                </svg>
+                                Format Single Report
+                            </span>
+                            <small>Select one .xlsx or .xls file to format</small>
+                        </button>
+                        <button class="recovery-action-btn btn-purple" id="btnPickZip">
+                            <span style="display:flex;align-items:center;gap:6px;">
+                                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                    <polyline points="21 8 21 21 3 21 3 8"></polyline>
+                                    <rect x="1" y="3" width="22" height="5"></rect>
+                                    <line x1="10" y1="12" x2="14" y2="12"></line>
+                                </svg>
+                                Format ZIP Archive
+                            </span>
+                            <small>Directly extract and format all files in ZIP</small>
+                        </button>
+                        <button class="recovery-action-btn btn-green" id="btnPickBatchFolder">
+                            <span style="display:flex;align-items:center;gap:6px;">
+                                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                    <path
+                                        d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z">
+                                    </path>
+                                </svg>
+                                Batch Format Entire Folder
+                            </span>
+                            <small>Format all section reports inside a folder</small>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Recovery Formator Settings & Formatting Defaults -->
+                <div class="panel">
+                    <div class="panelhead">
+                        <div>
+                            <h3>Recovery Formatting & Output Settings</h3>
+                            <p class="muted">Font selection, paper sizing, auto-folders, and output destination.</p>
+                        </div>
+                        <button class="secondary" id="btnResetPrefs">
+                            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                <polyline points="23 4 23 10 17 10"></polyline>
+                                <polyline points="1 20 1 14 7 14"></polyline>
+                                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+                            </svg>
+                            Reset Defaults
+                        </button>
+                    </div>
+                    <div class="formgrid">
+                        <label>Font Family
+                            <input id="recFontFamily" list="recFontList" value="Jameel Noori Nastaleeq"
+                                placeholder="Type or select font name">
+                            <datalist id="recFontList">
+                                <option value="Jameel Noori Nastaleeq">
+                                <option value="Calibri">
+                                <option value="Arial">
+                                <option value="Segoe UI">
+                                <option value="Tahoma">
+                            </datalist>
+                        </label>
+                        <label>Font Size
+                            <select id="recFontSize">
+                                <option value="10">10 pt</option>
+                                <option value="11">11 pt</option>
+                                <option value="12" selected>12 pt (Default)</option>
+                                <option value="13">13 pt</option>
+                                <option value="14">14 pt</option>
+                                <option value="16">16 pt</option>
+                            </select>
+                        </label>
+                        <label>Paper Size
+                            <select id="recPaperSize">
+                                <option value="A4" selected>A4</option>
+                                <option value="Letter">Letter</option>
+                                <option value="Legal">Legal</option>
+                            </select>
+                        </label>
+                        <label style="align-self:end;padding-bottom:10px;">
+                            <span style="display:flex;align-items:center;gap:8px;">
+                                <input type="checkbox" id="recFitToPage" checked style="width:auto;">
+                                Fit 5 cols on 1 page width
+                            </span>
+                        </label>
+                    </div>
+                    <div
+                        style="margin-top:14px;padding-top:12px;border-top:1px solid #edf0f4;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+                        <div>
+                            <span class="muted" style="font-weight:600;">Active Destination Folder:</span>
+                            <code id="recSaveDirText"
+                                style="margin-left:8px;background:#f1f5f9;padding:4px 8px;border-radius:6px;font-size:12px;">Documents\Recovery</code>
+                        </div>
+                        <div style="display:flex;gap:10px;align-items:center;">
+                            <label style="display:flex;align-items:center;gap:6px;font-size:12px;margin:0;">
+                                <input type="checkbox" id="recOrganizeByDate" checked style="width:auto;"> Auto-create
+                                YYYY-MM-DD subfolders
+                            </label>
+                            <button class="secondary" id="btnChangeSaveDir" style="padding:6px 12px;font-size:12px;">
+                                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                    <path
+                                        d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z">
+                                    </path>
+                                </svg>
+                                Change Folder
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Formatted Reports History Table -->
+                <div class="panel">
+                    <div class="panelhead">
+                        <div>
+                            <h3>Recent Formatted Recovery Reports</h3>
+                            <p class="muted">Reports generated in today's active recovery directory.</p>
+                        </div>
+                        <button class="secondary" id="btnRefreshRecReports">
+                            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                <polyline points="23 4 23 10 17 10"></polyline>
+                                <polyline points="1 20 1 14 7 14"></polyline>
+                                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+                            </svg>
+                            Refresh
+                        </button>
+                    </div>
+                    <div class="tablewrap">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>#</th>
+                                    <th>File Name</th>
+                                    <th>File Size</th>
+                                    <th>Generated At</th>
+                                    <th class="right">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="recReportsRows">
+                                <tr>
+                                    <td colspan="5" class="muted">Loading reports...</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- TAB 7: SETTINGS -->
+            <section id="settings" class="tab">
+                <!-- Business Profile Card -->
+                <div class="panel">
+                    <div class="panelhead">
+                        <div>
+                            <h3>Business Profile & Branding</h3>
+                            <p class="muted">Information displayed on top header, printed invoices, and reports.</p>
+                        </div>
+                        <button class="primary" id="btnSaveBusinessSettings">Save Business Profile</button>
+                    </div>
+                    <div class="formgrid">
+                        <label>Business Name<input id="setBizName" value="Waseem Traders Tanda"></label>
+                        <label>Tagline / Subtitle<input id="setBizSubtitle" value="Wholesale & Distribution"></label>
+                        <label>Contact Phone<input id="setBizPhone" placeholder="03xx-xxxxxxx"></label>
+                        <label>Office Address<input id="setBizAddress" value="Tanda, Gujrat"></label>
+                    </div>
+                    <div style="margin-top:14px;">
+                        <label>Invoice Footer Note<input id="setInvoiceFooter"
+                                value="Thank you for your business!"></label>
+                    </div>
+                </div>
+
+                <!-- Invoice Print Template & Layout Card -->
+                <div class="panel">
+                    <div class="panelhead">
+                        <div>
+                            <h3>Invoice Print Template & Layout</h3>
+                            <p class="muted">Select which layout design is used when generating and printing invoice PDFs. Changes are saved automatically.</p>
+                        </div>
+                        <div style="display:flex;gap:10px;">
+                            <button class="secondary" id="btnPreviewActiveTemplate">
+                                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                                    <circle cx="12" cy="12" r="3"></circle>
+                                </svg>
+                                Preview Active Template PDF
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="template-selector-grid">
+                        <!-- Template 1: Modern Enterprise -->
+                        <div class="template-card" data-template="modern" id="tplCardModern">
+                            <div class="template-card-header">
+                                <div class="template-radio-circle"></div>
+                                <div style="flex:1;">
+                                    <div class="template-title-row">
+                                        <h4>Modern Enterprise</h4>
+                                        <span class="template-badge">Default</span>
+                                    </div>
+                                    <p class="template-desc">Clean corporate layout with solid deep navy header block, card-style metadata grid, and zebra-striped table rows.</p>
+                                </div>
+                            </div>
+                            <div class="template-preview-wireframe wireframe-modern">
+                                <div class="wf-banner"></div>
+                                <div class="wf-meta-grid">
+                                    <div class="wf-meta-item"></div>
+                                    <div class="wf-meta-item"></div>
+                                </div>
+                                <div class="wf-table">
+                                    <div class="wf-tr-head"></div>
+                                    <div class="wf-tr"></div>
+                                    <div class="wf-tr wf-zebra"></div>
+                                </div>
+                                <div class="wf-total-row"></div>
+                            </div>
+                            <div class="template-tags">
+                                <span class="tag">Corporate Navy</span>
+                                <span class="tag">1-Tier Table</span>
+                                <span class="tag">Zebra Rows</span>
+                            </div>
+                        </div>
+
+                        <!-- Template 2: Legacy Classic (MENUAL BILLER.xlsm) -->
+                        <div class="template-card" data-template="legacy" id="tplCardLegacy">
+                            <div class="template-card-header">
+                                <div class="template-radio-circle"></div>
+                                <div style="flex:1;">
+                                    <div class="template-title-row">
+                                        <h4>Legacy Classic</h4>
+                                        <span class="template-badge badge-legacy">Excel 1:1</span>
+                                    </div>
+                                    <p class="template-desc">Exact 1:1 replica of MENUAL BILLER.xlsm. Classic centered letterhead, underlined metadata, 2-tier dual CTN/UNIT Price & Qty grid, solid black cell borders, and boxed Urdu recovery notice.</p>
+                                </div>
+                            </div>
+                            <div class="template-preview-wireframe wireframe-legacy">
+                                <div class="wf-letterhead"></div>
+                                <div class="wf-meta-underline"></div>
+                                <div class="wf-meta-underline"></div>
+                                <div class="wf-table-legacy">
+                                    <div class="wf-tr-legacy-2tier"></div>
+                                    <div class="wf-tr-grid"></div>
+                                    <div class="wf-tr-grid"></div>
+                                </div>
+                                <div class="wf-urdu-box"></div>
+                            </div>
+                            <div class="template-tags">
+                                <span class="tag">Excel Replica</span>
+                                <span class="tag">2-Tier Split</span>
+                                <span class="tag">0.5pt Grid</span>
+                                <span class="tag">Urdu Box</span>
+                            </div>
+                        </div>
+
+                        <!-- Template 3: Hybrid Executive -->
+                        <div class="template-card" data-template="hybrid" id="tplCardHybrid">
+                            <div class="template-card-header">
+                                <div class="template-radio-circle"></div>
+                                <div style="flex:1;">
+                                    <div class="template-title-row">
+                                        <h4>Hybrid Executive</h4>
+                                        <span class="template-badge badge-hybrid">High Density</span>
+                                    </div>
+                                    <p class="template-desc">Best of both worlds: high-density 2-tier Carton & Unit split table headers wrapped in modern slate typography with summary counters.</p>
+                                </div>
+                            </div>
+                            <div class="template-preview-wireframe wireframe-hybrid">
+                                <div class="wf-banner-compact"></div>
+                                <div class="wf-meta-grid">
+                                    <div class="wf-meta-item"></div>
+                                    <div class="wf-meta-item"></div>
+                                </div>
+                                <div class="wf-table-hybrid">
+                                    <div class="wf-tr-head-hybrid"></div>
+                                    <div class="wf-tr"></div>
+                                    <div class="wf-tr"></div>
+                                </div>
+                                <div class="wf-summary-bar"></div>
+                            </div>
+                            <div class="template-tags">
+                                <span class="tag">2-Tier Split</span>
+                                <span class="tag">Slate Accent</span>
+                                <span class="tag">Carton/Unit Counters</span>
+                            </div>
+                        </div>
+
+                        <!-- Template 4: 80mm Roll Thermal POS Receipt -->
+                        <div class="template-card" data-template="thermal" id="tplCardThermal">
+                            <div class="template-card-header">
+                                <div class="template-radio-circle"></div>
+                                <div style="flex:1;">
+                                    <div class="template-title-row">
+                                        <h4>80mm Roll Thermal POS</h4>
+                                        <span class="template-badge badge-thermal">Continuous Roll</span>
+                                    </div>
+                                    <p class="template-desc">Continuous roll receipt designed specifically for 80mm thermal printers. Zero awkward page splits, bold retail layout, and bill barcode.</p>
+                                </div>
+                            </div>
+                            <div class="template-preview-wireframe wireframe-thermal">
+                                <div class="wf-thermal-head"></div>
+                                <div class="wf-thermal-meta"></div>
+                                <div class="wf-thermal-table"></div>
+                                <div class="wf-thermal-total"></div>
+                                <div class="wf-thermal-barcode"></div>
+                            </div>
+                            <div class="template-tags">
+                                <span class="tag">Custom Roll Sizes</span>
+                                <span class="tag">POS Printers</span>
+                                <span class="tag">Zero Top Space</span>
+                                <span class="tag">Exact Height</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Thermal Roll Paper Settings -->
+                    <div id="thermalRollSettings" class="thermal-roll-box">
+                        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+                            <div>
+                                <h4>Thermal Roll Paper Settings</h4>
+                                <p class="muted">Configure paper roll width (58mm, 72mm, 80mm, 110mm, or custom 45–120mm) and top margin offset for POS thermal printers.</p>
+                            </div>
+                            <button type="button" class="secondary" id="btnPreviewThermalRoll">
+                                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                                    <circle cx="12" cy="12" r="3"></circle>
+                                </svg>
+                                Preview Selected Roll
+                            </button>
+                        </div>
+                        <div class="formgrid" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr));">
+                            <label>Roll Size Preset
+                                <select id="setThermalRollPreset">
+                                    <option value="80" selected>80mm Standard POS (Default)</option>
+                                    <option value="58">58mm Compact POS</option>
+                                    <option value="72">72mm Medium Roll</option>
+                                    <option value="110">110mm Wide Roll</option>
+                                    <option value="custom">Custom Width (mm)</option>
+                                </select>
+                            </label>
+                            <label>Roll Width (mm) [45–120]
+                                <input id="setThermalRollCustomMm" type="number" min="45" max="120" step="1" value="80">
+                            </label>
+                            <label>Top Margin Offset (mm) [0–15]
+                                <input id="setThermalTopMarginMm" type="number" min="0" max="15" step="0.5" value="0">
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Urdu Bilingual Headings Setting Card -->
+                <div class="panel">
+                    <div class="panelhead">
+                        <div>
+                            <h3>Urdu Recovery Note on Invoices</h3>
+                            <p class="muted">Display the authentic Urdu recovery disclaimer card at the bottom of generated invoices while keeping table headings in clean English.</p>
+                        </div>
+                    </div>
+                    <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px;background:#f8fafc;border-radius:9px;border:1px solid #e2e8f0;">
+                        <div>
+                            <strong style="color:var(--navy);font-size:14px;display:block;">Show Urdu Recovery Note on Invoice Templates</strong>
+                            <small class="muted">Supported on Modern Enterprise, Legacy Classic, Hybrid Executive, and Thermal POS Roll receipts.</small>
+                        </div>
+                        <label class="switch">
+                            <input type="checkbox" id="setShowUrdu" checked>
+                            <span class="slider round"></span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Master Storage Folder & Drive Relocation Card -->
+                <div class="panel">
+                    <div class="panelhead">
+                        <div>
+                            <h3>Master Storage Location & Drive Relocation</h3>
+                            <p class="muted">Move the entire WT Tools data repository (database, generated invoices, formatted recovery reports, exports, and backups) to any local drive (e.g. D:\, E:\, or external backup drive).</p>
+                        </div>
+                    </div>
+                    <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:14px 16px;background:#f8fafc;border-radius:9px;border:1px solid #e2e8f0;">
+                        <div>
+                            <span class="muted" style="font-weight:600;font-size:11px;text-transform:uppercase;">Current Master Storage Directory:</span>
+                            <div id="setMasterStorageDir" style="font-weight:700;font-size:13px;color:var(--navy);margin-top:4px;word-break:break-all;">Documents\Waseem_Traders</div>
+                        </div>
+                        <div style="display:flex;gap:10px;">
+                            <button class="primary" id="btnRelocateDataDir">
+                                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                    <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+                                </svg>
+                                Relocate Master Folder to Another Drive...
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Database Maintenance & Backup Card -->
+                <div class="panel">
+                    <div class="panelhead">
+                        <div>
+                            <h3>Database Maintenance & Safety Backups</h3>
+                            <p class="muted">Live SQLite database storage status and instant backup creation.</p>
+                        </div>
+                        <button class="primary" id="btnBackupDb">
+                            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
+                                <polyline points="17 21 17 13 7 13 7 21"></polyline>
+                                <polyline points="7 3 7 8 15 8"></polyline>
+                            </svg>
+                            Create Database Backup Now
+                        </button>
+                    </div>
+                    <div
+                        style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-top:10px;">
+                        <div style="background:#f8fafc;padding:12px 16px;border-radius:8px;border:1px solid #e2e8f0;">
+                            <span class="muted">Database Location</span>
+                            <div id="setDbPath"
+                                style="font-weight:600;font-size:12px;margin-top:4px;word-break:break-all;">
+                                manual_biller.db</div>
+                        </div>
+                        <div style="background:#f8fafc;padding:12px 16px;border-radius:8px;border:1px solid #e2e8f0;">
+                            <span class="muted">Database Size</span>
+                            <div id="setDbSize"
+                                style="font-weight:700;font-size:16px;margin-top:4px;color:var(--navy);">0.00 MB</div>
+                        </div>
+                        <div style="background:#f8fafc;padding:12px 16px;border-radius:8px;border:1px solid #e2e8f0;">
+                            <span class="muted">Total Bills Stored</span>
+                            <div id="setDbBills"
+                                style="font-weight:700;font-size:16px;margin-top:4px;color:var(--navy);">0</div>
+                        </div>
+                        <div style="background:#f8fafc;padding:12px 16px;border-radius:8px;border:1px solid #e2e8f0;">
+                            <span class="muted">Total Customers</span>
+                            <div id="setDbCustomers"
+                                style="font-weight:700;font-size:16px;margin-top:4px;color:var(--navy);">0</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Data Retention & History Cleanup Card -->
+                <div class="panel">
+                    <div class="panelhead">
+                        <div>
+                            <h3>Data Retention & Invoices Cleanup</h3>
+                            <p class="muted">Clean up older invoices and billing records to keep the application
+                                lightweight. Customer profiles, addresses, and contacts are strictly preserved.</p>
+                        </div>
+                        <button class="primary" id="btnSaveRetentionSettings">Save Policy</button>
+                    </div>
+                    <div class="formgrid">
+                        <label>Auto-Cleanup Policy
+                            <select id="setRetentionPolicy">
+                                <option value="3" selected>Keep last 3 months (Default / Recommended)</option>
+                                <option value="1">Keep last 1 month</option>
+                                <option value="6">Keep last 6 months</option>
+                                <option value="12">Keep last 1 year</option>
+                                <option value="0">Keep all bills (No automatic cleanup)</option>
+                            </select>
+                        </label>
+                        <label style="align-self:end;padding-bottom:10px;">
+                            <span style="display:flex;align-items:center;gap:8px;">
+                                <input type="checkbox" id="setAutoCleanOnStartup" style="width:auto;">
+                                Clean on application startup
+                            </span>
+                        </label>
+                    </div>
+                    <div
+                        style="margin-top:16px;padding:14px;background:#fef2f2;border:1px solid #fecaca;border-radius:9px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+                        <div>
+                            <strong style="color:#991b1b;display:block;">Manual Cleanup & Safety Purge</strong>
+                            <small style="color:#b91c1c;">Creates an automatic safety backup first, then deletes bills
+                                older than the chosen policy. Customer data is NEVER deleted.</small>
+                        </div>
+                        <button class="secondary" id="btnPurgeOldBillsNow"
+                            style="background:#dc2626;color:#fff;border:0;">
+                            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                <polyline points="3 6 5 6 21 6"></polyline>
+                                <path
+                                    d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2">
+                                </path>
+                            </svg>
+                            Purge Bills Older Than Policy Now
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Desktop Folders Quick Access Panel in Settings -->
+                <div class="panel">
+                    <div class="panelhead">
+                        <div>
+                            <h3>Desktop Document Directories</h3>
+                            <p class="muted">Instant access to locally organized invoices, recovery sheets, exports, and
+                                database backups.</p>
+                        </div>
+                    </div>
+                    <div
+                        style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-top:10px;">
+                        <button class="secondary" id="btnOpenDocsRoot"
+                            style="padding:12px;font-size:13px;display:flex;align-items:center;justify-content:center;gap:8px;">
+                            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z">
+                                </path>
+                            </svg>
+                            Main Documents Folder
+                        </button>
+                        <button class="secondary" id="btnOpenInvoicesDir"
+                            style="padding:12px;font-size:13px;display:flex;align-items:center;justify-content:center;gap:8px;">
+                            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                                <polyline points="14 2 14 8 20 8"></polyline>
+                                <line x1="16" y1="13" x2="8" y2="13"></line>
+                                <line x1="16" y1="17" x2="8" y2="17"></line>
+                            </svg>
+                            Invoices Folder
+                        </button>
+                        <button class="secondary" id="btnOpenExportsDir"
+                            style="padding:12px;font-size:13px;display:flex;align-items:center;justify-content:center;gap:8px;">
+                            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                <line x1="18" y1="20" x2="18" y2="10"></line>
+                                <line x1="12" y1="20" x2="12" y2="4"></line>
+                                <line x1="6" y1="20" x2="6" y2="14"></line>
+                            </svg>
+                            Exports Folder
+                        </button>
+                        <button class="secondary" id="btnOpenBackupsDir"
+                            style="padding:12px;font-size:13px;display:flex;align-items:center;justify-content:center;gap:8px;">
+                            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
+                                <polyline points="17 21 17 13 7 13 7 21"></polyline>
+                                <polyline points="7 3 7 8 15 8"></polyline>
+                            </svg>
+                            Backups Folder
+                        </button>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- MODAL: CUSTOMER INVOICES HISTORY -->
+    <div id="customerBillsModal" class="modal-overlay">
+        <div class="modal-box">
+            <div class="modal-head">
+                <h3 id="modalCustTitle">Customer History</h3>
+                <button class="modal-close" onclick="closeModal('customerBillsModal')">×</button>
+            </div>
+            <div id="modalCustMeta"
+                style="background:#f8fafc;padding:12px;border-radius:8px;margin-bottom:16px;font-size:13px;line-height:1.6;">
+            </div>
+            <div class="tablewrap">
+                <table style="min-width:100%;">
+                    <thead>
+                        <tr>
+                            <th>Bill No.</th>
+                            <th>Date</th>
+                            <th class="right">Amount (PKR)</th>
+                            <th class="right">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody id="modalCustBillsRows">
+                        <tr>
+                            <td colspan="4" class="muted">Loading invoices...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: ADD / EDIT OUTLET -->
+    <div id="outletEditModal" class="modal-overlay">
+        <div class="modal-box" style="max-width:540px;">
+            <div class="modal-head">
+                <h3 id="modalOutletTitle">Outlet Profile</h3>
+                <button class="modal-close" onclick="closeModal('outletEditModal')">×</button>
+            </div>
+            <form id="outletEditForm" style="display:grid;gap:14px;">
+                <input type="hidden" id="editOutletId">
+                <input type="hidden" id="editOutletOriginalCode">
+                <div style="display:grid;grid-template-columns:120px 1fr;gap:10px;">
+                    <label>Outlet Code<input id="editOutletCode" required placeholder="e.g. 1001"></label>
+                    <label>Shop / Customer Name<input id="editOutletName" required placeholder="Full shop name"></label>
+                </div>
+                <label>Address<input id="editOutletAddress" placeholder="City, Village, or Market"></label>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                    <label>Section / Beat
+                        <input id="editOutletSection" list="editOutletSecList" placeholder="Select or type Beat">
+                        <datalist id="editOutletSecList"></datalist>
+                    </label>
+                    <label>Order Booker
+                        <select id="editOutletBooker">
+                            <option value="">(Select Booker)</option>
+                        </select>
+                    </label>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                    <label>Company
+                        <select id="editOutletCompany">
+                            <option value="General">General</option>
+                        </select>
+                    </label>
+                    <label>Phone Number<input id="editOutletPhone" placeholder="03xx-xxxxxxx"></label>
+                </div>
+                <div class="actions" style="margin-top:8px;">
+                    <button type="button" class="secondary" onclick="closeModal('outletEditModal')">Cancel</button>
+                    <button type="submit" class="primary" id="btnSaveOutlet">Save Outlet</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL: ADD / EDIT CUSTOMER -->
+    <div id="customerEditModal" class="modal-overlay">
+        <div class="modal-box" style="max-width:500px;">
+            <div class="modal-head">
+                <h3 id="modalEditCustTitle">Customer Profile</h3>
+                <button class="modal-close" onclick="closeModal('customerEditModal')">×</button>
+            </div>
+            <form id="customerEditForm" style="display:grid;gap:14px;">
+                <input type="hidden" id="editCustId">
+                <label>Customer Name<input id="editCustName" required placeholder="Full shop/customer name"></label>
+                <label>Address<input id="editCustAddress" placeholder="City, Village, or Sector"></label>
+                <label>Phone Number<input id="editCustPhone" placeholder="03xx-xxxxxxx"></label>
+                <label>Notes<textarea id="editCustNotes" rows="3" placeholder="Optional notes..."></textarea></label>
+                <div class="actions" style="margin-top:8px;">
+                    <button type="button" class="secondary" onclick="closeModal('customerEditModal')">Cancel</button>
+                    <button type="submit" class="primary" id="btnSaveCustProfile">Save Customer</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- NATIVE IN-APP CONFIRMATION & ALERT DIALOG -->
+    <div id="appConfirmModal" class="modal-overlay">
+        <div class="modal-box app-confirm-box">
+            <div class="confirm-head">
+                <div class="confirm-icon-wrapper" id="confirmModalIcon"></div>
+                <div style="flex:1;">
+                    <h3 id="confirmModalTitle">Confirm Action</h3>
+                    <div id="confirmModalMessage" class="confirm-message">Are you sure you want to proceed?</div>
+                    <div id="confirmModalInputWrap" style="display:none;margin-top:10px;">
+                        <input id="confirmModalInput" type="text" style="width:100%;padding:9px 11px;border:1px solid #cbd5e1;border-radius:7px;font-size:13.5px;box-sizing:border-box;" placeholder="">
+                    </div>
+                </div>
+            </div>
+            <div class="confirm-actions">
+                <button type="button" class="secondary" id="confirmModalCancelBtn">Cancel</button>
+                <button type="button" class="primary" id="confirmModalOkBtn">Confirm</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast" class="toast"></div>
+    <script src="/static/app.js?v=12"></script>
+    <datalist id="companyOptions"></datalist>
+    <datalist id="sectionOptions"></datalist>
+</body>
+
+</html>
