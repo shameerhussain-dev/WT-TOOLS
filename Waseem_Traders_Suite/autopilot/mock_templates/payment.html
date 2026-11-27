@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block content %}
+<!-- Page Title & Breadcrumbs -->
+<h1 class="page-heading">Record Payment</h1>
+<div class="page-breadcrumb">
+    <a href="/dashboard">Dashboard</a>
+    <span>•</span>
+    <a href="/salesperson/sections/{{ section.id }}">My Sections</a>
+    <span>•</span>
+    <a href="/salesperson/sections/{{ section.id }}">{{ section.name }}</a>
+    <span>•</span>
+    <span>Record Payment</span>
+</div>
+
+<div class="row g-4">
+    <!-- Left Column: Payment Details Form (Matches video) -->
+    <div class="col-lg-7">
+        <div class="card-custom">
+            <div class="card-custom-header">
+                <h5 class="fw-bold mb-0" style="font-size: 15.5px; color: #181c32;">Payment Details</h5>
+            </div>
+            <div class="card-custom-body">
+                <form action="/salesperson/sections/{{ section.id }}/payments/create?shop_id={{ shop.id }}" method="POST">
+                    <!-- Laravel CSRF Token -->
+                    <input type="hidden" name="_token" value="synthetic_laravel_csrf_token_88a9f02c4">
+                    
+                    <!-- Amount Field -->
+                    <div class="mb-4">
+                        <label for="amount" class="form-label-custom">Amount <span class="text-required">*</span></label>
+                        <input type="number" step="any" name="amount" id="amount" class="form-control-custom" placeholder="0.00" required autofocus>
+                    </div>
+
+                    <!-- Payment Method Dropdown -->
+                    <div class="mb-4">
+                        <label for="payment_method" class="form-label-custom">Payment Method <span class="text-required">*</span></label>
+                        <select name="payment_method" id="payment_method" class="form-control-custom" style="cursor: pointer;" required>
+                            <option value="">Select method</option>
+                            <option value="Cash" selected>Cash</option>
+                            <option value="Bank">Bank Transfer</option>
+                            <option value="Cheque">Cheque</option>
+                        </select>
+                    </div>
+
+                    <!-- Payment Date Field with calendar icon -->
+                    <div class="mb-4">
+                        <label for="payment_date" class="form-label-custom">Payment Date <span class="text-required">*</span></label>
+                        <div style="position: relative;">
+                            <input type="text" name="payment_date" id="payment_date" class="form-control-custom" value="{{ today_date }}">
+                            <i class="bi bi-calendar3" style="position: absolute; right: 14px; top: 50%; transform: translateY(-50%); color: #7e8299;"></i>
+                        </div>
+                    </div>
+
+                    <!-- Notes Field -->
+                    <div class="mb-4">
+                        <label for="notes" class="form-label-custom">Notes (Optional)</label>
+                        <textarea name="notes" id="notes" class="form-control-custom" style="height: 85px; resize: vertical;" placeholder="Add any additional notes about this payment..."></textarea>
+                    </div>
+
+                    <!-- Action Buttons -->
+                    <div class="d-flex justify-content-between align-items-center pt-2">
+                        <a href="/salesperson/sections/{{ section.id }}" class="btn-cancel-custom">
+                            <i class="bi bi-arrow-left"></i> Cancel
+                        </a>
+                        <button type="submit" class="btn-record-custom">
+                            <i class="bi bi-check-lg"></i> Record Payment
+                        </button>
+                    </div>
+
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Right Column: Section Information Card (Matches video) -->
+    <div class="col-lg-5">
+        <div class="card-custom">
+            <div class="card-custom-header">
+                <h5 class="fw-bold mb-0" style="font-size: 15.5px; color: #181c32;">Section Information</h5>
+            </div>
+            <div class="card-custom-body">
+                <div class="mb-4">
+                    <div style="font-size: 12px; color: #7e8299; margin-bottom: 3px;">Shop Name</div>
+                    <div class="urdu-text" style="font-size: 16px; font-weight: 700; color: #181c32;">{{ shop.name }}</div>
+                </div>
+
+                <div class="mb-4">
+                    <div style="font-size: 12px; color: #7e8299; margin-bottom: 3px;">Previous Balance</div>
+                    <div style="font-size: 20px; font-weight: 700; color: #181c32;">{{ "{:,.0f}".format(shop.balance) }}</div>
+                </div>
+
+                <div class="mb-4">
+                    <div style="font-size: 12px; color: #7e8299; margin-bottom: 3px;">Description</div>
+                    <div style="font-size: 13.5px; color: #5e6278;">Imported from Excel</div>
+                </div>
+
+                <!-- Info Alert (Matches video blue card) -->
+                <div style="background-color: #f1faff; border-radius: 8px; padding: 14px 18px; display: flex; gap: 12px; align-items: flex-start;">
+                    <i class="bi bi-info-circle" style="color: #009ef7; font-size: 18px; margin-top: 1px;"></i>
+                    <div style="font-size: 12.5px; color: #5e6278; line-height: 1.45;">
+                        <strong style="color: #181c32; display: block; font-size: 13px; margin-bottom: 2px;">Payment Information</strong>
+                        Record payments received from shops in your section. All fields marked with <span style="color: #f1416c;">*</span> are required.
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

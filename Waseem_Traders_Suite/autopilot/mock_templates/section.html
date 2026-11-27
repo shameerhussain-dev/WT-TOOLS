@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% block content %}
+<!-- Page Title & Breadcrumbs -->
+<h1 class="page-heading">{{ section.name }}</h1>
+<div class="page-breadcrumb">
+    <a href="/dashboard">Dashboard</a>
+    <span>•</span>
+    <a href="/salesperson/sections/{{ section.id }}">My Sections</a>
+    <span>•</span>
+    <span>{{ section.name }}</span>
+</div>
+
+<!-- Section Overview Card (Matches video) -->
+<div class="card-custom">
+    <div class="card-custom-body">
+        <h4 class="fw-bold mb-1" style="font-size: 18px; color: #181c32;">{{ section.name }}</h4>
+        <div class="text-muted mb-4" style="font-size: 13px;">{{ section.description }}</div>
+
+        <div class="d-flex gap-3 mb-4">
+            <div class="mini-stat-card">
+                <div class="mini-stat-num">{{ section.shops|length }}</div>
+                <div class="mini-stat-label">Total Shops</div>
+            </div>
+            <div class="mini-stat-card">
+                <div class="mini-stat-num">2</div>
+                <div class="mini-stat-label">Active Days</div>
+            </div>
+        </div>
+
+        <div style="font-size: 13.5px; font-weight: 700; color: #181c32; margin-bottom: 2px;">Active Days</div>
+        <div style="font-size: 12.5px; color: #d9214e; margin-bottom: 8px;">Days this section is active</div>
+        <div style="font-size: 14px; font-weight: 600; color: #181c32;">{{ section.active_days }}</div>
+    </div>
+</div>
+
+<!-- Shops List Table Card (Matches video) -->
+<div class="card-custom">
+    <div class="card-custom-header">
+        <h5 class="fw-bold mb-0" style="font-size: 15.5px; color: #181c32;">Shops in this Section</h5>
+        <div class="search-box-wrapper">
+            <i class="bi bi-search"></i>
+            <input type="text" id="searchShops" class="search-shops-input" placeholder="Search shops..." autofocus>
+        </div>
+    </div>
+    <div class="p-0">
+        <table class="table-custom" id="shopsTable">
+            <thead>
+                <tr>
+                    <th style="width: 42%;">Shop Name</th>
+                    <th style="width: 15%;">Owner</th>
+                    <th style="width: 15%;">Phone</th>
+                    <th style="width: 10%;">Status</th>
+                    <th style="width: 18%; text-align: right;">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for shop in section.shops %}
+                <tr class="shop-row">
+                    <td>
+                        <div class="shop-primary-name urdu-text">{{ shop.name }}</div>
+                        <div class="shop-sub-info">.</div>
+                    </td>
+                    <td class="text-muted">{{ shop.owner }}</td>
+                    <td class="text-muted">{{ shop.phone }}</td>
+                    <td><span class="status-active-pill">{{ shop.status }}</span></td>
+                    <td style="text-align: right;">
+                        <a href="#" class="action-link-create">+ Create Order</a>
+                        <a href="/salesperson/sections/{{ section.id }}/payments/create?shop_id={{ shop.id }}" class="action-link-payment">
+                            Make Payment
+                        </a>
+                    </td>
+                </tr>
+                {% endfor %}
+                <tr id="noResultsRow" style="display: none;">
+                    <td colspan="5" class="text-center py-5 text-muted">
+                        <i class="bi bi-search fs-3 d-block mb-2"></i>
+                        No matching shops found
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block page_scripts %}
+<script>
+    const searchInput = document.getElementById('searchShops');
+    const tableRows = document.querySelectorAll('.shop-row');
+    const noResultsRow = document.getElementById('noResultsRow');
+    let debounceTimer = null;
+
+    function applyFilter(query) {
+        let visibleCount = 0;
+        tableRows.forEach(row => {
+            const text = row.innerText.toLowerCase();
+            if (query === '' || text.includes(query)) {
+                row.style.display = '';
+                visibleCount++;
+            } else {
+                row.style.display = 'none';
+            }
+        });
+
+        if (visibleCount === 0) {
+            noResultsRow.style.display = '';
+        } else {
+            noResultsRow.style.display = 'none';
+        }
+    }
+
+    // Metronic 8 KTDataTable 300ms keyup debounce simulation
+    searchInput.addEventListener('keyup', function() {
+        clearTimeout(debounceTimer);
+        const q = this.value.toLowerCase().trim();
+        debounceTimer = setTimeout(function() {
+            applyFilter(q);
+        }, 300);
+    });
+
+    searchInput.addEventListener('input', function() {
+        clearTimeout(debounceTimer);
+        const q = this.value.toLowerCase().trim();
+        debounceTimer = setTimeout(function() {
+            applyFilter(q);
+        }, 300);
+    });
+</script>
+{% endblock %}

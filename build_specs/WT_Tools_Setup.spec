@@ -5,8 +5,8 @@ root_dir = os.path.abspath(os.path.join(os.path.dirname(SPEC), '..')) if 'SPEC' 
 
 # Embed WT_Tools.exe so WT_Tools_Setup.exe is a 100% self-contained single-file installer
 wt_exe_candidates = [
-    os.path.join(root_dir, 'wt tools', 'WT_Tools.exe'),
     os.path.join(root_dir, 'dist', 'WT_Tools.exe'),
+    os.path.join(root_dir, 'wt tools', 'WT_Tools.exe'),
 ]
 wt_exe_path = next((p for p in wt_exe_candidates if os.path.isfile(p)), None)
 if not wt_exe_path:

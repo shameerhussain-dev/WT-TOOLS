@@ -23,6 +23,10 @@ storage_location.json
 Waseem_Traders_Suite/backups/
 Waseem_Traders_Manual_Biller_Admin_Background/
 archive/
+WaseemTraders_Suite_updated/
+EPR_Recovery_AutoPilot_v6.0.2/
+*.rar
+*.tmp
 *.xlsm
 *.xlsx
 *.xls

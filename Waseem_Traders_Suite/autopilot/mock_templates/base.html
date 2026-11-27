@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>{{ title }} - Waseem Traders</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bs-body-font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            --primary-blue: #009ef7;
+            --primary-hover: #0086d4;
+            --text-dark: #181c32;
+            --text-muted: #7e8299;
+            --bg-page: #ffffff;
+            --border-color: #eff2f5;
+        }
+        body {
+            background-color: var(--bg-page);
+            font-family: var(--bs-body-font-family);
+            color: var(--text-dark);
+            margin: 0;
+            padding: 0;
+            -webkit-font-smoothing: antialiased;
+        }
+        
+        /* Testing Bar */
+        .mock-test-banner {
+            background: #1B365D;
+            color: #ffffff;
+            padding: 5px 20px;
+            font-size: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: 2px solid #0D6EFD;
+            position: sticky;
+            top: 0;
+            z-index: 1050;
+        }
+        
+        /* Top App Bar */
+        .app-header {
+            height: 70px;
+            background: #ffffff;
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 30px;
+            position: sticky;
+            top: 31px;
+            z-index: 1000;
+        }
+        .brand-container {
+            display: flex;
+            align-items: center;
+            gap: 20px;
+        }
+        .brand-logo-text {
+            display: flex;
+            flex-direction: column;
+            line-height: 1.1;
+        }
+        .brand-title {
+            font-size: 15px;
+            font-weight: 800;
+            color: #181c32;
+            letter-spacing: -0.3px;
+        }
+        .brand-subtitle {
+            font-size: 9px;
+            font-weight: 700;
+            color: #009ef7;
+            letter-spacing: 0.5px;
+            margin-top: 1px;
+        }
+        .brand-logos-row {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin-top: 2px;
+        }
+        .brand-badge {
+            font-size: 8px;
+            padding: 1px 4px;
+            border-radius: 3px;
+            background: #f1f1f4;
+            color: #5e6278;
+            font-weight: 600;
+        }
+        .sidebar-toggle-btn {
+            border: 1px solid #e4e6ef;
+            background: #ffffff;
+            border-radius: 6px;
+            width: 32px;
+            height: 32px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #7e8299;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .sidebar-toggle-btn:hover {
+            color: #009ef7;
+            border-color: #009ef7;
+        }
+        
+        .user-avatar-circle {
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            background-color: #e1f0ff;
+            color: #009ef7;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 15px;
+            cursor: pointer;
+        }
+
+        /* Sidebar Navigation */
+        .layout-wrapper {
+            display: flex;
+        }
+        .app-sidebar {
+            width: 220px;
+            background: #ffffff;
+            border-right: 1px solid var(--border-color);
+            min-height: calc(100vh - 100px);
+            padding: 20px 12px;
+            flex-shrink: 0;
+        }
+        .sidebar-nav-item {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 10px 16px;
+            color: #5e6278;
+            text-decoration: none;
+            font-size: 13.5px;
+            font-weight: 500;
+            border-radius: 8px;
+            margin-bottom: 4px;
+            transition: all 0.15s ease;
+        }
+        .sidebar-nav-item i {
+            font-size: 17px;
+        }
+        .sidebar-nav-item:hover {
+            color: #009ef7;
+            background-color: #f9f9f9;
+        }
+        .sidebar-nav-item.active {
+            background-color: #009ef7;
+            color: #ffffff !important;
+            font-weight: 600;
+        }
+
+        /* Main Content */
+        .app-main {
+            flex-grow: 1;
+            padding: 25px 40px;
+            background-color: #ffffff;
+            min-width: 0;
+        }
+        
+        .page-heading {
+            font-size: 24px;
+            font-weight: 700;
+            color: #181c32;
+            margin-bottom: 2px;
+        }
+        .page-breadcrumb {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 12.5px;
+            color: #7e8299;
+            margin-bottom: 25px;
+        }
+        .page-breadcrumb a {
+            color: #7e8299;
+            text-decoration: none;
+        }
+        .page-breadcrumb a:hover {
+            color: #009ef7;
+        }
+
+        /* Metronic Cards */
+        .card-custom {
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            background: #ffffff;
+            margin-bottom: 30px;
+        }
+        .card-custom-header {
+            padding: 18px 25px;
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+        .card-custom-body {
+            padding: 24px 28px;
+        }
+
+        /* Mini Stat Box */
+        .mini-stat-card {
+            border: 1px solid #eff2f5;
+            border-radius: 8px;
+            padding: 14px 22px;
+            text-align: left;
+            min-width: 140px;
+        }
+        .mini-stat-num {
+            font-size: 22px;
+            font-weight: 700;
+            color: #181c32;
+            line-height: 1.1;
+        }
+        .mini-stat-label {
+            font-size: 12px;
+            color: #7e8299;
+            margin-top: 4px;
+        }
+
+        /* Table Styling */
+        .table-custom {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        .table-custom thead th {
+            font-size: 12px;
+            font-weight: 700;
+            color: #181c32;
+            text-transform: none;
+            padding: 14px 20px;
+            border-bottom: 1px solid var(--border-color);
+            background: #ffffff;
+        }
+        .table-custom tbody tr {
+            border-bottom: 1px solid var(--border-color);
+            transition: background 0.1s;
+        }
+        .table-custom tbody tr:hover {
+            background-color: #fafbfc;
+        }
+        .table-custom tbody td {
+            padding: 14px 20px;
+            vertical-align: middle;
+            font-size: 13px;
+        }
+        .shop-primary-name {
+            font-weight: 600;
+            color: #181c32;
+            font-size: 13.5px;
+            margin-bottom: 1px;
+        }
+        .shop-sub-info {
+            color: #a1a5b7;
+            font-size: 11.5px;
+        }
+        .status-active-pill {
+            color: #50cd89;
+            font-weight: 600;
+            font-size: 12.5px;
+        }
+        
+        .action-link-create {
+            color: #7e8299;
+            text-decoration: none;
+            font-weight: 500;
+            font-size: 13px;
+            margin-right: 15px;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+        }
+        .action-link-create:hover {
+            color: #009ef7;
+        }
+        .action-link-payment {
+            color: #181c32;
+            text-decoration: none;
+            font-weight: 500;
+            font-size: 13px;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            cursor: pointer;
+        }
+        .action-link-payment:hover {
+            color: #009ef7;
+        }
+        .action-link-payment i {
+            color: #50cd89;
+        }
+
+        /* Search Input */
+        .search-shops-input {
+            width: 250px;
+            height: 38px;
+            border-radius: 6px;
+            border: 1px solid #e4e6ef;
+            padding: 6px 14px 6px 36px;
+            font-size: 13px;
+            background-color: #ffffff;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+        .search-shops-input:focus {
+            border-color: #009ef7;
+        }
+        .search-box-wrapper {
+            position: relative;
+        }
+        .search-box-wrapper i {
+            position: absolute;
+            left: 12px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: #a1a5b7;
+            font-size: 14px;
+        }
+
+        /* Form Controls */
+        .form-control-custom {
+            height: 42px;
+            border: 1px solid #e4e6ef;
+            border-radius: 6px;
+            padding: 8px 14px;
+            font-size: 13.5px;
+            color: #181c32;
+            width: 100%;
+            transition: border-color 0.2s;
+        }
+        .form-control-custom:focus {
+            border-color: #009ef7;
+            outline: none;
+        }
+        .form-label-custom {
+            font-size: 13px;
+            font-weight: 600;
+            color: #181c32;
+            margin-bottom: 6px;
+            display: block;
+        }
+        .text-required {
+            color: #f1416c;
+        }
+
+        .btn-cancel-custom {
+            color: #181c32;
+            background: transparent;
+            border: none;
+            font-size: 13.5px;
+            font-weight: 500;
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 8px 12px;
+            border-radius: 6px;
+        }
+        .btn-cancel-custom:hover {
+            color: #009ef7;
+            background: #f1f1f4;
+        }
+
+        .btn-record-custom {
+            background-color: transparent;
+            color: #181c32;
+            border: none;
+            font-size: 13.5px;
+            font-weight: 600;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 8px 16px;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+        .btn-record-custom:hover {
+            color: #009ef7;
+            background: #f1faff;
+        }
+
+        .urdu-text {
+            direction: ltr;
+            text-align: left;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Mock Testing Control Banner -->
+    <div class="mock-test-banner">
+        <div>
+            <span class="badge bg-success me-2">SIMULATOR MODE</span>
+            <strong>EPR Testing Server</strong>
+            <span class="ms-3 text-white-50">Active Section: <strong>{{ current_section.name if current_section else 'Dashboard' }}</strong></span>
+        </div>
+        <div class="d-flex gap-2 align-items-center">
+            <span class="badge bg-light text-dark">Recorded Payments: <strong>{{ payment_count }}</strong></span>
+            <a href="/salesperson/sections/1" class="btn btn-sm btn-outline-light {{ 'active' if current_section and current_section.id == 1 else '' }}">Section 1: BARILA SHAREEF (102 Shops)</a>
+            <a href="/salesperson/sections/2" class="btn btn-sm btn-outline-light {{ 'active' if current_section and current_section.id == 2 else '' }}">Section 2: KARIYANWALA (144 Shops)</a>
+            <a href="/salesperson/sections/3" class="btn btn-sm btn-outline-light {{ 'active' if current_section and current_section.id == 3 else '' }}">Section 3: BHAGOWAL (61 Shops)</a>
+            <a href="/payments-log" class="btn btn-sm btn-info text-white">View Payments Log</a>
+            <a href="/api/reset" class="btn btn-sm btn-danger" onclick="return confirm('Reset all balances to original?')">Reset</a>
+        </div>
+    </div>
+
+    <!-- App Top Bar (Matches awan-traders.com exactly) -->
+    <header class="app-header">
+        <div class="brand-container">
+            <div class="brand-logo-text">
+                <span class="brand-title">WASEEM Traders Tanda</span>
+                <span class="brand-subtitle">DISTRIBUTOR PARTNERS</span>
+                <div class="brand-logos-row">
+                    <span class="brand-badge">Unilever</span>
+                    <span class="brand-badge">Dalda</span>
+                    <span class="brand-badge">Lipton</span>
+                </div>
+            </div>
+            <button class="sidebar-toggle-btn" title="Toggle Sidebar">
+                <i class="bi bi-layout-sidebar"></i>
+            </button>
+        </div>
+
+        <div class="d-flex align-items-center gap-3">
+            <span class="text-muted fs-8 d-none d-md-inline">Salesperson: <strong>ZIA</strong></span>
+            <div class="user-avatar-circle" title="Logged in as ZIA">
+                Z
+            </div>
+        </div>
+    </header>
+
+    <!-- App Body Layout -->
+    <div class="layout-wrapper">
+        <!-- Sidebar Navigation -->
+        <aside class="app-sidebar">
+            <nav>
+                <a href="/dashboard" class="sidebar-nav-item">
+                    <i class="bi bi-grid-fill"></i>
+                    <span>Dashboard</span>
+                </a>
+                <a href="/salesperson/sections/{{ current_section.id if current_section else 2 }}" class="sidebar-nav-item active">
+                    <i class="bi bi-geo-alt-fill"></i>
+                    <span>My Sections</span>
+                </a>
+                <a href="/orders" class="sidebar-nav-item">
+                    <i class="bi bi-bag-fill"></i>
+                    <span>My Orders</span>
+                </a>
+            </nav>
+        </aside>
+
+        <!-- Main Content View -->
+        <main class="app-main">
+            {% with messages = get_flashed_messages(with_categories=true) %}
+                {% if messages %}
+                    {% for category, message in messages %}
+                        <div class="alert alert-{{ 'success' if category == 'success' else 'danger' }} alert-dismissible fade show" role="alert" style="border-radius: 8px;">
+                            <strong>{{ message }}</strong>
+                            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                        </div>
+                    {% endfor %}
+                {% endif %}
+            {% endwith %}
+
+            {% block content %}{% endblock %}
+        </main>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    {% block page_scripts %}{% endblock %}
+</body>
+</html>

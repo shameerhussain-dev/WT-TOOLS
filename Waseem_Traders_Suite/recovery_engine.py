@@ -284,16 +284,35 @@ def format_section_file(src_path: str, dest_dir: str = None, organize_by_date: b
             s = str(v or "").strip().upper()
             return s == "TOTAL" or s.startswith("TOTAL ") or s.startswith("TOTAL:") or s.startswith("GRAND TOTAL")
 
+        def _resolve_recovery_columns(ws):
+            """Locate header row and (shop_col, remaining_col) dynamically; fallback to (10, 2, 6)."""
+            for r in range(1, min(ws.max_row, 30) + 1):
+                heads = {}
+                for c in range(1, ws.max_column + 1):
+                    v = ws.cell(r, c).value
+                    if isinstance(v, str) and v.strip():
+                        heads[c] = v.strip().lower()
+                c_shop = next((c for c, t in heads.items() if any(k in t for k in ('shop name', 'shop', 'customer'))), None)
+                c_rem = next((c for c, t in heads.items() if 'remaining' in t or 'balance' in t), None)
+                if c_shop and c_rem:
+                    return r, c_shop, c_rem
+            return 10, 2, 6
+
+        src_header_row, c_shop_src, c_rem_src = _resolve_recovery_columns(src_ws)
+        src_data_start = src_header_row + 1
+
         # Determine total row (check BOTH Column 1 and Column 2 cleanly)
         total_row = None
-        for r in range(11, src_ws.max_row + 1):
-            if _is_total_marker(src_ws.cell(r, 1).value) or _is_total_marker(src_ws.cell(r, 2).value):
+        for r in range(src_data_start, src_ws.max_row + 1):
+            if _is_total_marker(src_ws.cell(r, 1).value) or _is_total_marker(src_ws.cell(r, 2).value) or _is_total_marker(src_ws.cell(r, c_shop_src).value):
                 total_row = r
                 break
 
         if not total_row:
             total_row = src_ws.max_row + 1
-        total_row = max(total_row, 11)
+        total_row = max(total_row, src_data_start)
+        row_offset = 11 - src_data_start
+        dest_total_row = total_row + row_offset
 
         dest_wb = openpyxl.Workbook()
         dest_ws = dest_wb.active
@@ -359,15 +378,21 @@ def format_section_file(src_path: str, dest_dir: str = None, organize_by_date: b
         # 5. Data Rows
         num_fmt_curr = "#,##0"
         shop_lengths = []
-        
-        for r in range(11, total_row):
-            seq_order = r - 10
-            shop_val = src_ws.cell(r, 2).value
-            raw_remaining = src_ws.cell(r, 6).value
-            
+        dest_r = 10
+        seq_order = 0
+
+        for src_r in range(src_data_start, total_row):
+            shop_val = src_ws.cell(src_r, c_shop_src).value
+            raw_remaining = src_ws.cell(src_r, c_rem_src).value
+            if shop_val in (None, '') and raw_remaining in (None, ''):
+                continue
+
+            dest_r += 1
+            seq_order += 1
+
             if shop_val:
                 shop_lengths.append(len(str(shop_val).strip()))
-                
+
             if raw_remaining is not None:
                 try:
                     remaining_val = round(float(raw_remaining))
@@ -375,41 +400,43 @@ def format_section_file(src_path: str, dest_dir: str = None, organize_by_date: b
                     remaining_val = raw_remaining
             else:
                 remaining_val = 0
-            
-            cA = dest_ws.cell(r, 1, seq_order)
+
+            cA = dest_ws.cell(dest_r, 1, seq_order)
             cA.font = Font(name=font_name, size=base_sz)
             cA.alignment = Alignment(horizontal="center", vertical="center", wrap_text=False)
             cA.border = BORDER_BLACK_THIN
-            
-            cB = dest_ws.cell(r, 2, shop_val)
+
+            cB = dest_ws.cell(dest_r, 2, shop_val)
             cB.font = Font(name=font_name, size=base_sz)
             cB.alignment = Alignment(horizontal="left", vertical="center", wrap_text=False)
             cB.border = BORDER_BLACK_THIN
-            
-            cC = dest_ws.cell(r, 3, remaining_val)
+
+            cC = dest_ws.cell(dest_r, 3, remaining_val)
             cC.font = Font(name=font_name, size=base_sz)
             cC.alignment = Alignment(horizontal="center", vertical="center", wrap_text=False)
             cC.number_format = num_fmt_curr
             cC.border = BORDER_BLACK_THIN
-            
-            cD = dest_ws.cell(r, 4, None)
+
+            cD = dest_ws.cell(dest_r, 4, None)
             cD.font = Font(name=font_name, size=base_sz)
             cD.alignment = Alignment(horizontal="center", vertical="center", wrap_text=False)
             cD.number_format = num_fmt_curr
             cD.border = BORDER_BLACK_THIN
-            
-            cE = dest_ws.cell(r, 5, None)
+
+            cE = dest_ws.cell(dest_r, 5, None)
             cE.font = Font(name=font_name, size=base_sz)
             cE.alignment = Alignment(horizontal="center", vertical="center", wrap_text=False)
             cE.number_format = num_fmt_curr
             cE.border = BORDER_BLACK_THIN
-            
-            dest_ws.row_dimensions[r].height = 22
-            
+
+            dest_ws.row_dimensions[dest_r].height = 22
+
+        dest_total_row = dest_r + 1
+
         # 6. TOTAL Summary Row (Merged A:B, no divider border)
-        dest_ws.merge_cells(start_row=total_row, start_column=1, end_row=total_row, end_column=2)
-        
-        cTotA = dest_ws.cell(total_row, 1, "TOTAL")
+        dest_ws.merge_cells(start_row=dest_total_row, start_column=1, end_row=dest_total_row, end_column=2)
+
+        cTotA = dest_ws.cell(dest_total_row, 1, "TOTAL")
         cTotA.font = Font(name=font_name, size=base_sz, bold=True)
         cTotA.alignment = Alignment(horizontal="center", vertical="center", wrap_text=False)
         cTotA.border = Border(
@@ -417,27 +444,27 @@ def format_section_file(src_path: str, dest_dir: str = None, organize_by_date: b
             bottom=Side(style='double', color='FF000000'),
             left=Side(style='thin', color='FF000000')
         )
-        
-        cTotB = dest_ws.cell(total_row, 2)
+
+        cTotB = dest_ws.cell(dest_total_row, 2)
         cTotB.border = Border(
             top=Side(style='thin', color='FF000000'),
             bottom=Side(style='double', color='FF000000'),
             right=Side(style='thin', color='FF000000')
         )
-        
-        sum_formula = f"=SUM(C11:C{total_row-1})" if total_row > 11 else 0
-        cTotC = dest_ws.cell(total_row, 3, sum_formula)
+
+        sum_formula = f"=SUM(C11:C{dest_total_row-1})" if dest_total_row > 11 else 0
+        cTotC = dest_ws.cell(dest_total_row, 3, sum_formula)
         cTotC.font = Font(name=font_name, size=base_sz, bold=True)
         cTotC.alignment = Alignment(horizontal="center", vertical="center", wrap_text=False)
         cTotC.number_format = num_fmt_curr
         cTotC.border = BORDER_TOTAL
-        
-        cTotD = dest_ws.cell(total_row, 4, None)
+
+        cTotD = dest_ws.cell(dest_total_row, 4, None)
         cTotD.border = BORDER_TOTAL
-        
-        cTotE = dest_ws.cell(total_row, 5, None)
+
+        cTotE = dest_ws.cell(dest_total_row, 5, None)
         cTotE.border = BORDER_TOTAL
-        dest_ws.row_dimensions[total_row].height = 24
+        dest_ws.row_dimensions[dest_total_row].height = 24
         
         # 7. Print-Optimized Column Widths
         max_shop_len = max(shop_lengths) if shop_lengths else 30

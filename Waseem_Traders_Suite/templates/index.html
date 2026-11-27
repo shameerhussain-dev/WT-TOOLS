@@ -84,6 +84,12 @@
                     </svg>
                     <span>Salesman Recovery</span>
                 </button>
+                <button class="nav" data-tab="autopilot">
+                    <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                        <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+                    </svg>
+                    <span>Recovery AutoPilot</span>
+                </button>
                 <button class="nav" data-tab="settings">
                     <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
                         <circle cx="12" cy="12" r="3"></circle>
@@ -127,12 +133,25 @@
                     </div>
                 </div>
 
+                <!-- Pending Bills Alert Banner -->
+                <div id="dashPendingAlert" class="banner-detected" style="display:none;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;margin-bottom:16px;">
+                    <div style="display:flex;align-items:center;gap:12px;">
+                        <span style="font-size:20px;">⚠️</span>
+                        <div>
+                            <h4 style="margin:0;color:#991b1b;" id="dashPendingTitle">Pending Undelivered Bills</h4>
+                            <p id="dashPendingText" style="margin:2px 0 0;color:#7f1d1d;">Check undelivered invoices.</p>
+                        </div>
+                    </div>
+                    <button class="secondary" style="background:#dc2626;color:#fff;border:0;" onclick="showTab('history'); if(document.getElementById('histStatus')) { document.getElementById('histStatus').value='pending'; loadHistory(); }">Review Pending →</button>
+                </div>
+
                 <!-- Metric Cards -->
-                <div class="cards four">
+                <div class="cards" style="grid-template-columns:repeat(auto-fit,minmax(190px,1fr));">
                     <div class="metric">
                         <span id="dashSalesLabel">THIS MONTH'S REVENUE</span>
                         <strong id="dashSales">PKR 0.00</strong>
                         <small id="dashSalesSub">Sales for selected period</small>
+                        <small id="dashMoMDelta" style="display:block;margin-top:3px;font-weight:700;"></small>
                     </div>
                     <div class="metric">
                         <span id="dashBillsLabel">INVOICES GENERATED</span>
@@ -145,9 +164,14 @@
                         <small id="dashCustSub">Purchased in period</small>
                     </div>
                     <div class="metric">
+                        <span>MONTH TONNAGE</span>
+                        <strong id="dashTonnage">0.00 Tons</strong>
+                        <small id="dashTonnageSub">Today: 0.00 KG</small>
+                    </div>
+                    <div class="metric">
                         <span>CATALOG PRODUCTS</span>
                         <strong id="dashProducts">0</strong>
-                        <small>Active brand SKUs</small>
+                        <small id="dashBackupHealth">Active brand SKUs</small>
                     </div>
                 </div>
 
@@ -214,6 +238,45 @@
                         </div>
                     </div>
                     <button class="btn-purple" onclick="showTab('recovery')">Go to Recovery Formator →</button>
+                </div>
+
+                <!-- Analytics Row: 14-Day Daily Sales Trend & Order Booker Breakdown -->
+                <div class="dashboard-grid" style="margin-bottom:18px;">
+                    <div class="panel">
+                        <div class="panelhead">
+                            <div>
+                                <h3>14-Day Sales Trend</h3>
+                                <p class="muted">Daily delivered & billed sales performance.</p>
+                            </div>
+                        </div>
+                        <div id="dash14DaysChart" style="display:flex;align-items:flex-end;gap:6px;height:140px;padding:12px 6px 4px;border-bottom:1px solid #e2e8f0;">
+                            <div class="muted" style="margin:auto;">Loading 14-day chart...</div>
+                        </div>
+                    </div>
+                    <div class="panel">
+                        <div class="panelhead">
+                            <div>
+                                <h3>Order Booker Performance</h3>
+                                <p class="muted">Month-to-date sales volume & share by booker.</p>
+                            </div>
+                            <button class="secondary" onclick="showTab('reports')">Tonnage & Detail →</button>
+                        </div>
+                        <div class="tablewrap" style="max-height:165px;overflow-y:auto;">
+                            <table style="min-width:100%;">
+                                <thead>
+                                    <tr>
+                                        <th>Order Booker</th>
+                                        <th class="right">Bills</th>
+                                        <th class="right">Sales (PKR)</th>
+                                        <th class="right">Share</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="dashBookerRows">
+                                    <tr><td colspan="4" class="muted">Loading bookers...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Two-Column Grid: Recent Invoices & Top Customers -->
@@ -287,10 +350,11 @@
                         <label>Bill Date<input type="date" id="billDate"></label>
                         <label>Bill No.<input id="billNo" readonly></label>
                         <div class="customer-search-wrapper" style="grid-column:span 2;">
-                            <label>
-                                Customer / Shop Name (Progressive Search)
-                                <input id="customer" placeholder="Type shop / customer name..." autocomplete="off">
-                            </label>
+                            <div style="display:flex;justify-content:space-between;align-items:center;">
+                                <label style="margin:0;">Customer / Shop Name (Progressive Search)</label>
+                                <button type="button" class="secondary" id="custRename" style="padding:2px 8px;font-size:11px;font-weight:600;display:none;">✎ Rename Outlet</button>
+                            </div>
+                            <input id="customer" placeholder="Type shop / customer name..." autocomplete="off" style="margin-top:4px;">
                             <div id="custDropdown" class="progressive-dropdown" style="display:none;"></div>
                         </div>
                         <label>Customer Code<input id="invCustCode" placeholder="Code (e.g. 1001)"></label>
@@ -365,6 +429,46 @@
                             </svg>
                             Only Save
                         </button>
+                    </div>
+                </div>
+
+                <!-- TODAY'S INVOICES LIVE PANEL -->
+                <div id="todayPanel" class="panel" style="margin-top:20px;">
+                    <div class="panelhead">
+                        <div>
+                            <h3>Today's Invoices (Live)</h3>
+                            <p class="muted">Live invoices created for selected date. Check rows to print together.</p>
+                        </div>
+                        <div class="tdtools" style="display:flex;gap:8px;">
+                            <button class="secondary" type="button" id="tdRefresh">↻ Refresh</button>
+                            <button class="primary tdprint" type="button" id="tdBatchPrint">🖨 Print Selected</button>
+                        </div>
+                    </div>
+                    <div class="tdtools" style="display:flex;align-items:center;gap:12px;margin-bottom:12px;padding:8px 12px;background:#f8fafc;border-radius:8px;border:1px solid #e2e8f0;">
+                        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;font-weight:600;">
+                            <input type="checkbox" id="tdSelectAll" class="tdchk"> Select All
+                        </label>
+                        <span id="tdSelectedCount" class="muted" style="font-size:12px;">0 selected</span>
+                        <span id="tdTotalSum" style="font-weight:700;color:var(--navy);margin-left:auto;font-size:13px;">Total: PKR 0.00 (0 bills)</span>
+                    </div>
+                    <div class="tablewrap">
+                        <table id="todayTable">
+                            <thead>
+                                <tr>
+                                    <th style="width:36px;"></th>
+                                    <th>Bill No.</th>
+                                    <th>Time</th>
+                                    <th>Customer / Shop</th>
+                                    <th>Booker</th>
+                                    <th>Status</th>
+                                    <th class="right">Total (PKR)</th>
+                                    <th class="right">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="todayRows">
+                                <tr><td colspan="8" class="muted tdempty">Loading today's invoices...</td></tr>
+                            </tbody>
+                        </table>
                     </div>
                 </div>
             </section>
@@ -575,6 +679,7 @@
                     <button class="sub-nav-btn" data-subtab="subBookers">Order Bookers</button>
                     <button class="sub-nav-btn" data-subtab="subSections">Distribution Sections</button>
                     <button class="sub-nav-btn" data-subtab="subCompanies">Companies</button>
+                    <button class="sub-nav-btn" data-subtab="subAuditLog">Bill Audit Log</button>
                 </div>
 
                 <!-- SUBTAB 1: OUTLETS DIRECTORY -->
@@ -873,6 +978,15 @@
                         </div>
                     </div>
                 </div>
+
+                <!-- SUBTAB 6: BILL AUDIT LOG -->
+                <div id="subAuditLog" class="subtab">
+                    <div class="panel"><div class="panelhead"><div><h3>Audit Log</h3><p class="muted">Har bill ka naya banna, edit, deliver aur cancel: kis waqt, kis ne aur kya badla. Ye record app mein se mita nahi sakte.</p></div></div>
+<div class="searchrow" style="max-width:none;flex-wrap:wrap"><input id="auQ" placeholder="Bill number ya customer" style="min-width:200px"><select id="auAction" style="max-width:170px"><option value="">Sab kaam</option><option value="create">Naya bill</option><option value="edit">Edit</option><option value="deliver">Deliver</option><option value="cancel">Cancel</option></select><input type="date" id="auStart" title="Se" style="max-width:160px"><input type="date" id="auEnd" title="Tak" style="max-width:160px"><button class="primary" type="button" id="auGo">Search</button></div>
+<div class="tablewrap"><table><thead><tr><th>Waqt</th><th>Kaam</th><th>Bill</th><th>Tafseel</th><th>User</th></tr></thead><tbody id="auRows"></tbody></table></div>
+<div class="actions" style="justify-content:space-between;align-items:center"><span class="muted" id="auCount"></span><button class="secondary" type="button" id="auMore" style="display:none">Aur dikhayein</button></div>
+                    </div>
+                </div>
             </section>
 
             <!-- TAB 4: PRODUCTS & PRICES -->
@@ -912,9 +1026,17 @@
                             <p class="muted">Search 241 SKUs or update master carton/unit price for future invoices.</p>
                         </div>
                     </div>
-                    <div class="searchrow">
-                        <input id="productSearch" placeholder="Search SKU or Brand name">
-                        <button class="primary" id="searchProducts">Search</button>
+                    <div class="searchrow" style="max-width:100%;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+                        <div style="display:flex;gap:8px;flex:1;min-width:260px;">
+                            <input id="productSearch" placeholder="Search SKU or Brand name" style="flex:1;">
+                            <button class="primary" id="searchProducts">Search</button>
+                        </div>
+                        <div style="display:flex;align-items:center;gap:8px;">
+                            <select id="delBrand" style="max-width:200px;font-size:12px;">
+                                <option value="">— Select Brand to Delete —</option>
+                            </select>
+                            <button class="secondary" type="button" id="delBrandBtn" style="color:#dc2626;font-size:12px;">Delete Brand</button>
+                        </div>
                     </div>
                     <div class="tablewrap">
                         <table>
@@ -924,7 +1046,7 @@
                                     <th>SKU Description</th>
                                     <th style="width:140px;">Carton Price</th>
                                     <th style="width:140px;">Unit Price</th>
-                                    <th style="width:80px;">Action</th>
+                                    <th style="width:185px;" class="right">Actions</th>
                                 </tr>
                             </thead>
                             <tbody id="productRows"></tbody>
@@ -935,6 +1057,16 @@
 
             <!-- TAB 5: REPORTS -->
             <section id="reports" class="tab">
+                <!-- Sub-Navigation Tabs Bar for Reports -->
+                <div class="sub-nav-bar">
+                    <button class="sub-nav-btn active" data-report-sub="subSalesAnalysis">Sales Analysis</button>
+                    <button class="sub-nav-btn" data-report-sub="subTonnageReport">Tonnage Report</button>
+                    <button class="sub-nav-btn" data-report-sub="subPackSizes">Pack Sizes</button>
+                    <button class="sub-nav-btn" data-report-sub="subPriceStructure">Price Structure</button>
+                </div>
+
+                <!-- SUBTAB 1: SALES ANALYSIS -->
+                <div id="subSalesAnalysis" class="subtab show">
                 <div class="cards">
                     <div class="metric">
                         <span>TOTAL INVOICES</span>
@@ -1021,6 +1153,41 @@
                             <tbody id="custReportRows"></tbody>
                             <tfoot id="custReportFoot"></tfoot>
                         </table>
+                    </div>
+                </div>
+                </div>
+
+                <!-- SUBTAB 2: TONNAGE REPORT -->
+                <div id="subTonnageReport" class="subtab">
+                    <div class="panel" id="tonPanel"><div class="panelhead"><div><h3>Tonnage Report</h3><p class="muted">Bill ki quantity ko SKU ke pack (jaise 12X750G = 12 pieces x 750 gram) se multiply karke wazan (KG / Ton) nikalta hai. Cancel kiye hue bills shamil nahi. Jin SKU ka pack maloom nahi, wo tonnage mein nahi ginte; unka pack "Pack Sizes" page mein bharein.</p></div></div>
+<div class="searchrow"><label>Report By <select id="tnGroup"><option value="customer">Customer wise</option><option value="brand">Brand wise</option><option value="sku">SKU wise</option><option value="company">Company wise</option><option value="booker">Order Booker wise</option><option value="section">Section wise</option></select></label><label>Company <select id="tnCompany"><option value="">All companies</option></select></label><label>Order Booker <select id="tnBooker"><option value="">All order bookers</option></select></label><label>Section <select id="tnSection"><option value="">All sections</option></select></label></div>
+<div class="searchrow"><label>From Date <input type="date" id="tnStart"></label><label>To Date <input type="date" id="tnEnd"></label><input id="tnCustomer" placeholder="Customer name (optional)"><button class="primary" type="button" id="tnShow">Show Report</button><button class="secondary" type="button" id="tnClear">Clear Filter</button></div>
+<div class="sbar"><button class="secondary" type="button" data-tn="xlsx">Download Excel</button><button class="secondary" type="button" data-tn="csv">Download CSV</button><button class="secondary" type="button" data-tn="pdf">Download PDF</button></div>
+<div id="tnWarn" style="display:none;background:#fff7e0;border:1px solid #f0c36d;color:#7a5200;padding:10px 14px;border-radius:8px;margin-bottom:12px;line-height:1.6"></div>
+<div class="pgbar" id="tnPgTop"></div>
+<div class="tablewrap"><table><thead><tr id="tnHead"><th>#</th><th id="tnFirstCol" data-sort="name" data-label="Customer" title="Sort karne ke liye click karein">Customer</th><th class="right" data-sort="bills" data-label="Bills" title="Sort karne ke liye click karein">Bills</th><th class="right" data-sort="ctn" data-label="Cartons" title="Sort karne ke liye click karein">Cartons</th><th class="right" data-sort="units" data-label="Loose Units" title="Sort karne ke liye click karein">Loose Units</th><th class="right" data-sort="kg" data-label="Weight (KG)" title="Sort karne ke liye click karein">Weight (KG)</th><th class="right" data-sort="tons" data-label="Tonnage (Tons)" title="Sort karne ke liye click karein">Tonnage (Tons)</th><th class="right" data-sort="share_pct" data-label="Share %" title="Sort karne ke liye click karein">Share %</th></tr></thead><tbody id="tnRows"></tbody><tfoot id="tnFoot"></tfoot></table></div>
+<div class="pgbar bot" id="tnPgBot"></div>
+                    </div>
+                </div>
+
+                <!-- SUBTAB 3: PACK SIZES -->
+                <div id="subPackSizes" class="subtab">
+                    <div class="panel" id="pkPanel"><div class="panelhead"><div><h3>Pack Sizes (Tonnage Setup)</h3><p class="muted">Jin SKU ke naam se carton ka pack nahi nikalta (jaise "SURF EXCEL 1KG"), un mein <b>ek carton mein kitne piece</b> hote hain wo ek dafa bhar dein. Piece ka wazan naam se khud nikal liya jata hai (170G, 1KG, 185ML, 3L). Galat ya khali ho to "Unit Weight (g)" khud likh dein. ML aur Liter ko gram aur kg ke barabar ginta hai. Ek dafa bharne ke baad ye hamesha yaad rehta hai aur naye bills par bhi lagta hai.</p></div></div>
+<div class="sbar"><button class="secondary" type="button" id="pkXlsx">Download Excel (bharne ke liye)</button><button class="secondary" type="button" id="pkCsv">Download CSV</button><input type="file" id="pkFile" accept=".xlsx,.csv,.txt"><button class="primary" type="button" id="pkImport">Bhari hui file Import karein</button></div>
+<div class="pkmsg" id="pkMsg"></div>
+<h4 style="margin:14px 0 6px" id="pkTitle">Pack bharna baqi hai</h4>
+<div class="sbar"><input id="pkSearch" placeholder="Brand ya SKU search karein" autocomplete="off"><button class="primary" type="button" id="pkSaveAll">Bhari hui saari rows save karein</button></div>
+<div class="pgbar" id="pkPgTop"></div>
+<div class="tablewrap pkgrid"><table><thead><tr><th>#</th><th>Brand</th><th>SKU (bill mein save naam)</th><th class="right">Cartons</th><th class="right">Units</th><th class="right">Pieces per Carton</th><th class="right">Unit Weight (g)</th><th></th></tr></thead><tbody id="pkRows"></tbody></table></div>
+<div class="pgbar bot" id="pkPgBot"></div>
+<h4 style="margin:22px 0 6px" id="pkSavedTitle">Save kiye hue pack sizes</h4>
+<div class="tablewrap pkgrid pkscroll"><table><thead><tr><th>Brand</th><th>SKU</th><th class="right">Pieces per Carton</th><th class="right">Unit Weight (g)</th><th></th></tr></thead><tbody id="pkSaved"></tbody></table></div>
+                    </div>
+                </div>
+
+                <!-- SUBTAB 4: PRICE STRUCTURE -->
+                <div id="subPriceStructure" class="subtab">
+                    <div class="panel"><div class="panelhead"><div><h3>Price Structure</h3><p class="muted">Brand aur SKU mein jo bhi prices save hain un ki mukammal list. Brand chunein (ya sab) aur Excel, CSV ya PDF mein download karein.</p></div></div><div class="sbar"><label>Brand <select id="psBrand"><option value="">All brands</option></select></label><button class="primary" type="button" data-ps="xlsx">Download Excel</button><button class="secondary" type="button" data-ps="csv">Download CSV</button><button class="secondary" type="button" data-ps="pdf">Download PDF</button></div>
                     </div>
                 </div>
             </section>
@@ -1238,6 +1405,13 @@
                             </tbody>
                         </table>
                     </div>
+                </div>
+            </section>
+
+            <!-- TAB: RECOVERY AUTOPILOT -->
+            <section id="autopilot" class="tab">
+                <div class="panel" style="padding:0;overflow:hidden;border:none;background:transparent;">
+                    <iframe id="apFrame" title="Recovery AutoPilot" data-src="/autopilot" style="width:100%;height:calc(100vh - 120px);min-height:600px;border:0;border-radius:12px;background:#ffffff;box-shadow:0 1px 3px rgba(0,0,0,0.06);"></iframe>
                 </div>
             </section>
 
@@ -1623,6 +1797,45 @@
                         </button>
                     </div>
                 </div>
+                <!-- Automated Database Backup Manager Card -->
+                <div class="panel">
+                    <div class="panelhead">
+                        <div>
+                            <h3>Automated Backup Manager (30-Min Snapshot Engine)</h3>
+                            <p class="muted">Safe sqlite3.backup() snapshots run automatically every 30 minutes (retains last 30 auto + 30 manual).</p>
+                        </div>
+                        <button class="primary" type="button" id="bkNow">
+                            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                                <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
+                                <polyline points="17 21 17 13 7 13 7 21"></polyline>
+                                <polyline points="7 3 7 8 15 8"></polyline>
+                            </svg>
+                            Backup Database Now
+                        </button>
+                    </div>
+                    <div id="bkInfo" class="muted" style="margin-bottom:12px;font-size:13px;"></div>
+                    <div class="bkrow" style="display:flex;gap:10px;align-items:flex-end;margin-bottom:16px;">
+                        <label style="flex:1;">Secondary Backup Mirror Folder (USB, External Drive, or Cloud folder)
+                            <input id="bkExtra" placeholder="e.g. D:\Backups or E:\Waseem_Traders_Backups">
+                        </label>
+                        <button class="secondary" type="button" id="bkSave" style="margin-bottom:2px;">Save Mirror Path</button>
+                    </div>
+                    <div class="tablewrap">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Backup Timestamp</th>
+                                    <th>Type</th>
+                                    <th class="right">File Size</th>
+                                    <th class="right">Download</th>
+                                </tr>
+                            </thead>
+                            <tbody id="bkRows">
+                                <tr><td colspan="4" class="muted">Loading snapshots...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
             </section>
         </main>
     </div>
@@ -1654,6 +1867,37 @@
                     </tbody>
                 </table>
             </div>
+        </div>
+    </div>
+
+    <!-- MODAL: EDIT PRODUCT (BRAND & SKU) -->
+    <div id="editProdModal" class="modal-overlay">
+        <div class="modal-box" style="max-width:480px;">
+            <div class="modal-head">
+                <h3>Edit Product / SKU</h3>
+                <button class="modal-close" onclick="closeModal('editProdModal')">×</button>
+            </div>
+            <form id="editProdForm" style="display:grid;gap:14px;">
+                <input type="hidden" id="editProdId">
+                <label>Brand
+                    <input id="editProdBrand" required list="brandOptions">
+                </label>
+                <label>SKU / Product Description
+                    <input id="editProdSku" required>
+                </label>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                    <label>Carton Price (PKR)
+                        <input type="number" step="any" id="editProdCtn">
+                    </label>
+                    <label>Unit Price (PKR)
+                        <input type="number" step="any" id="editProdUnit">
+                    </label>
+                </div>
+                <div class="actions" style="margin-top:8px;">
+                    <button type="button" class="secondary" onclick="closeModal('editProdModal')">Cancel</button>
+                    <button type="submit" class="primary" id="btnSaveProd">Update Product</button>
+                </div>
+            </form>
         </div>
     </div>
 
@@ -1690,6 +1934,31 @@
                         </select>
                     </label>
                     <label>Phone Number<input id="editOutletPhone" placeholder="03xx-xxxxxxx"></label>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                    <label>Owner Name<input id="editOutletOwner" placeholder="Owner / Prop. name"></label>
+                    <label>Channel
+                        <select id="editOutletChannel">
+                            <option value="Retail">Retail</option>
+                            <option value="Wholesale">Wholesale</option>
+                            <option value="Sub-DT">Sub-DT</option>
+                        </select>
+                    </label>
+                </div>
+                <div style="display:grid;grid-template-columns:140px 1fr;gap:10px;">
+                    <label>Visit Day
+                        <select id="editOutletVisitDay">
+                            <option value="">(None)</option>
+                            <option value="Monday">Monday</option>
+                            <option value="Tuesday">Tuesday</option>
+                            <option value="Wednesday">Wednesday</option>
+                            <option value="Thursday">Thursday</option>
+                            <option value="Friday">Friday</option>
+                            <option value="Saturday">Saturday</option>
+                            <option value="Sunday">Sunday</option>
+                        </select>
+                    </label>
+                    <label>Notes / Remarks<input id="editOutletNotes" placeholder="Delivery notes or landmarks"></label>
                 </div>
                 <div class="actions" style="margin-top:8px;">
                     <button type="button" class="secondary" onclick="closeModal('outletEditModal')">Cancel</button>

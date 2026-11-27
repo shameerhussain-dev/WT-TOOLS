@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="mb-4 d-flex justify-content-between align-items-center">
+    <div>
+        <h2 class="fw-bold mb-1">Payment Transactions Audit Log</h2>
+        <p class="text-muted mb-0">Real-time log of payments recorded by your bot or manually in this mock environment.</p>
+    </div>
+    <div>
+        <a href="/salesperson/sections/1" class="btn btn-outline-primary">← Back to Sections</a>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h5 class="fw-bold mb-0">Recorded Payments ({{ payments|length }})</h5>
+        <span class="badge bg-success fs-6">Total Collected: Rs. {{ "{:,.0f}".format(total_collected) }}</span>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table class="table table-striped align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Time</th>
+                        <th>Section</th>
+                        <th>Shop Name</th>
+                        <th>Amount (PKR)</th>
+                        <th>Method</th>
+                        <th>Remaining Balance</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for p in payments|reverse %}
+                    <tr>
+                        <td>{{ loop.revindex }}</td>
+                        <td>{{ p.time }}</td>
+                        <td><span class="badge bg-secondary">{{ p.section_name }}</span></td>
+                        <td class="fw-semibold urdu-text">{{ p.shop_name }}</td>
+                        <td class="text-success fw-bold">Rs. {{ "{:,.0f}".format(p.amount) }}</td>
+                        <td><span class="badge bg-light text-dark">{{ p.method }}</span></td>
+                        <td class="text-muted">Rs. {{ "{:,.0f}".format(p.new_balance) }}</td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="7" class="text-center py-5 text-muted">
+                            <i class="bi bi-receipt fs-2 d-block mb-2"></i>
+                            No payments have been recorded yet. Run the bot to see entries appear here!
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

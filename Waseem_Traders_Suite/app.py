@@ -46,8 +46,15 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from xml.sax.saxutils import escape
 
+
 # Recovery Engine
 import recovery_engine as rec
+
+# AutoPilot & Central Paths Integration (v1.3.0)
+import paths
+import autopilot_service
+from autopilot_routes import router as autopilot_router
+
 
 # Base Directory Setup & PyInstaller Frozen App Support
 IS_FROZEN = getattr(sys, 'frozen', False)
@@ -73,7 +80,7 @@ def check_dir_writable(path: str) -> bool:
     except Exception:
         return False
 
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.3.0"
 
 # Persistent Storage Location Configuration
 CONFIG_STORAGE_DIR = os.path.join(os.environ.get('APPDATA', APP_DIR), 'WT_Tools')
@@ -158,6 +165,7 @@ if not os.path.exists(AUTH_FILE):
 
 app = FastAPI(title='WT Tools', docs_url=None, redoc_url=None, openapi_url=None)
 app.mount('/static', StaticFiles(directory=os.path.join(BASE, 'static')), name='static')
+app.include_router(autopilot_router)
 
 
 # ---------------------------------------------------------------- AUTH
@@ -259,6 +267,27 @@ def init_db():
     CREATE INDEX IF NOT EXISTS idx_bill_customer ON bills(customer);
     CREATE INDEX IF NOT EXISTS idx_lines_bill ON bill_lines(bill_id);
     CREATE INDEX IF NOT EXISTS idx_customer_name ON customers(name);
+
+    CREATE TABLE IF NOT EXISTS audit_log(
+        id INTEGER PRIMARY KEY,
+        at TEXT NOT NULL,
+        action TEXT NOT NULL,
+        bill_id INTEGER,
+        bill_no TEXT DEFAULT '',
+        detail TEXT DEFAULT '',
+        user TEXT DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS idx_audit_at ON audit_log(at);
+    CREATE INDEX IF NOT EXISTS idx_audit_bill ON audit_log(bill_no);
+
+    CREATE TABLE IF NOT EXISTS sku_packs(
+        key TEXT PRIMARY KEY,
+        brand TEXT,
+        sku TEXT,
+        pieces REAL NOT NULL,
+        unit_g REAL,
+        updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+    );
 
     CREATE TABLE IF NOT EXISTS bookers(
         id INTEGER PRIMARY KEY,
@@ -547,21 +576,136 @@ def add_product(payload: dict):
     c.close()
     return {'ok': True, 'id': pid, 'brand': brand, 'sku': sku, 'carton_price': cp, 'unit_price': up}
 
+@app.get('/api/pack-pieces')
+def pack_pieces(brand: str = '', sku: str = ''):
+    """Carton mein kitne pieces hain (jaise 12X750G = 12). Auto-calculates unit price from carton price."""
+    brand, sku = clean(brand, 100), clean(sku, 200)
+    if not sku:
+        return {'pieces': None}
+    c = conn()
+    try:
+        ov = c.execute('SELECT pieces FROM sku_packs WHERE key=?', (_pack_key(brand, sku),)).fetchone()
+        if ov and ov['pieces'] and float(ov['pieces']) > 0:
+            return {'pieces': float(ov['pieces'])}
+        pk = parse_pack(sku)
+        if not pk:
+            by_brand, by_sku = _old_name_packs(c)
+            pk = _lookup_old(by_brand, by_sku, brand, sku)
+    finally:
+        c.close()
+    return {'pieces': pk[0] if pk and pk[0] > 0 else None}
+
 @app.put('/api/products/{pid}')
 def update_product(pid: int, payload: dict):
-    try:
-        cp = float(payload.get('carton_price', 0))
-        up = float(payload.get('unit_price', 0))
-    except Exception:
-        raise HTTPException(400, 'Prices must be numeric')
+    """Prices ke sath Brand aur SKU description bhi edit ho sakte hain."""
     c = conn()
-    cur = c.execute('UPDATE products SET carton_price=?,unit_price=? WHERE id=?', (cp, up, pid))
-    c.commit()
-    found = cur.rowcount
-    c.close()
-    if not found:
+    row = c.execute('SELECT * FROM products WHERE id=?', (pid,)).fetchone()
+    if not row:
+        c.close()
         raise HTTPException(404, 'Product not found')
+    try:
+        cp = float(payload.get('carton_price', row['carton_price']))
+        up = float(payload.get('unit_price', row['unit_price']))
+    except Exception:
+        c.close()
+        raise HTTPException(400, 'Prices must be numeric')
+    brand = clean(payload.get('brand', row['brand']), 100)
+    sku = clean(payload.get('sku', row['sku']), 200)
+    if not brand or not sku:
+        c.close()
+        raise HTTPException(400, 'Brand and SKU description are required')
+    try:
+        c.execute('INSERT OR IGNORE INTO brands(name) VALUES(?)', (brand,))
+        c.execute('UPDATE products SET brand=?, sku=?, carton_price=?, unit_price=? WHERE id=?',
+                  (brand, sku, cp, up, pid))
+        old_brand = row['brand']
+        if old_brand and old_brand.lower() != brand.lower():
+            c.execute('DELETE FROM brands WHERE LOWER(name)=LOWER(?) AND NOT EXISTS '
+                      '(SELECT 1 FROM products p WHERE LOWER(p.brand)=LOWER(?))', (old_brand, old_brand))
+        c.commit()
+    except sqlite3.IntegrityError:
+        c.rollback()
+        c.close()
+        raise HTTPException(409, 'Ye SKU pehle se maujood hai. Koi alag SKU description likhein.')
+    c.close()
+    return {'ok': True, 'brand': brand, 'sku': sku}
+
+@app.delete('/api/products/{pid}')
+def delete_product(pid: int):
+    """SKU delete karta hai aur orphan brands ko saaf karta hai."""
+    c = conn()
+    row = c.execute('SELECT brand FROM products WHERE id=?', (pid,)).fetchone()
+    if not row:
+        c.close()
+        raise HTTPException(404, 'Product not found')
+    c.execute('DELETE FROM products WHERE id=?', (pid,))
+    old_brand = row['brand']
+    if old_brand:
+        c.execute('DELETE FROM brands WHERE LOWER(name)=LOWER(?) AND NOT EXISTS '
+                  '(SELECT 1 FROM products p WHERE LOWER(p.brand)=LOWER(?))', (old_brand, old_brand))
+    c.commit()
+    c.close()
     return {'ok': True}
+
+@app.delete('/api/brands')
+def delete_brand(name: str):
+    """Brand aur uske products hata deta hai."""
+    name = clean(name, 100)
+    if not name:
+        raise HTTPException(400, 'Brand name is required')
+    c = conn()
+    try:
+        removed = c.execute('DELETE FROM products WHERE LOWER(brand)=LOWER(?)', (name,)).rowcount
+        gone = c.execute('DELETE FROM brands WHERE LOWER(name)=LOWER(?)', (name,)).rowcount
+        c.commit()
+    finally:
+        c.close()
+    return {'ok': True, 'deleted_brand': name, 'products_removed': removed}
+
+
+# ---------------------------------------------------------------- AUDIT LOG HELPERS (v1.3.0)
+def audit(c, action, bill_id, bill_no, detail='', user='Admin'):
+    try:
+        at = datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+        c.execute("INSERT INTO audit_log(at, action, bill_id, bill_no, detail, user) VALUES(?, ?, ?, ?, ?, ?)",
+                  (at, action, bill_id, bill_no or '', detail or '', user or 'Admin'))
+    except Exception as e:
+        print("Audit log error:", e)
+
+def _qty_text(v):
+    return f'{v:g}'
+
+def bill_change_text(old, old_lines, b, total):
+    out = []
+    pairs = (('Date', str(old['bill_date'] or '')[:10], b.bill_date), ('Customer', old['customer'], b.customer),
+             ('Address', old['address'], b.address), ('Company', old.get('company', '') if hasattr(old, 'get') else (old['company'] if 'company' in old.keys() else ''), b.company),
+             ('Section', old.get('section', '') if hasattr(old, 'get') else (old['section'] if 'section' in old.keys() else ''), b.section),
+             ('Booker', old.get('order_booker', '') if hasattr(old, 'get') else (old['order_booker'] if 'order_booker' in old.keys() else ''), b.order_booker))
+    for label, a, v in pairs:
+        if clean(a, 300) != clean(v, 300):
+            out.append(f'{label}: {clean(a, 60) or "-"} -> {clean(v, 60) or "-"}')
+    def key(brand, sku):
+        return f'{clean(brand, 40)} {clean(sku, 60)}'.strip()
+    o, n = {}, {}
+    for r in old_lines:
+        o[key(r['brand'], r['sku'])] = (r['ctn_qty'] or 0, r['unit_qty'] or 0, r['carton_price'] or 0, r['unit_price'] or 0)
+    for x in b.lines:
+        n[key(x.brand, x.sku)] = (x.ctn_qty, x.unit_qty, x.carton_price, x.unit_price)
+    items = []
+    for k in n:
+        if k not in o:
+            items.append(f'+{k} ({_qty_text(n[k][0])} ctn, {_qty_text(n[k][1])} pcs)')
+        elif n[k] != o[k]:
+            items.append(f'{k}: {_qty_text(o[k][0])}c/{_qty_text(o[k][1])}p -> {_qty_text(n[k][0])}c/{_qty_text(n[k][1])}p'
+                         + (' (rate bhi badla)' if o[k][2:] != n[k][2:] else ''))
+    for k in o:
+        if k not in n:
+            items.append(f'-{k}')
+    if items:
+        out.append('Items: ' + '; '.join(items[:6]) + (f' (+{len(items) - 6} aur)' if len(items) > 6 else ''))
+    if round(old['grand_total'] or 0, 2) != round(total, 2):
+        out.append(f'Total: {old["grand_total"] or 0:,.0f} -> {total:,.0f}')
+    return ' | '.join(out) or 'Koi tabdeeli nahi (dobara save)'
 
 def next_bill_no(c, d):
     prefix = 'INV-' + d.strftime('%d%m%Y') + '-'
@@ -648,6 +792,7 @@ def save_bill(b: BillIn):
             if not existing:
                 is_new_cust = True
             recalc_customer_stats(c, cust_name, fallback_address=cust_addr)
+        audit(c, 'create', bid, bill_no, f'{cust_name} | Total {total:,.0f}')
 
         c.commit()
     except Exception:
@@ -737,6 +882,7 @@ def update_bill(bid: int, b: BillIn):
             recalc_customer_stats(c, old_cust)
         if cust_name:
             recalc_customer_stats(c, cust_name, fallback_address=cust_addr)
+        audit(c, 'create', bid, bill_no, f'{cust_name} | Total {total:,.0f}')
 
         c.commit()
     except HTTPException:
@@ -845,11 +991,17 @@ def bills_where(q='', start='', end='', company='', section='', booker=''):
     fw, fa = bill_filter_sql(company, section, booker)
     return where + fw, args + fa
 
+BILL_DATE_KEY = ("CASE WHEN substr(bill_date,5,1) IN ('-','/','.') THEN substr(bill_date,1,4)||'-'||"
+                 "printf('%02d',CAST(substr(bill_date,6,2) AS INT))||'-'||printf('%02d',CAST(substr(bill_date,9,2) AS INT)) "
+                 "WHEN substr(bill_date,3,1) IN ('-','/','.') THEN substr(bill_date,7,4)||'-'||"
+                 "printf('%02d',CAST(substr(bill_date,4,2) AS INT))||'-'||printf('%02d',CAST(substr(bill_date,1,2) AS INT)) "
+                 "ELSE substr(bill_date,1,10) END")
+
 BILL_SORTS = {
-    'date_desc': 'substr(bill_date,1,10) DESC, id DESC',
+    'date_desc': BILL_DATE_KEY + ' DESC, id DESC',
     'newest': 'id DESC',
     'oldest': 'id ASC',
-    'date_asc': 'substr(bill_date,1,10) ASC, id ASC',
+    'date_asc': BILL_DATE_KEY + ' ASC, id ASC',
     'amount_desc': 'grand_total DESC, id DESC',
     'amount_asc': 'grand_total ASC, id ASC',
     'customer_asc': 'customer COLLATE NOCASE ASC, id DESC',
@@ -1107,6 +1259,498 @@ def bill_detail(bid: int):
     lines = c.execute('SELECT * FROM bill_lines WHERE bill_id=? ORDER BY sr_no', (bid,)).fetchall()
     c.close()
     return {'bill': dict(h), 'lines': [dict(x) for x in lines]}
+
+
+# ---------------------------------------------------------------- AUDIT LOG API (v1.3.0)
+@app.get('/api/audit')
+def audit_list(q: str = '', action: str = '', start: str = '', end: str = '', limit: int = 100, offset: int = 0):
+    where, args = ' WHERE 1=1', []
+    if q.strip():
+        where += ' AND (bill_no LIKE ? OR detail LIKE ?)'
+        args += [f'%{q.strip()}%'] * 2
+    if action in ('create', 'edit', 'deliver', 'cancel'):
+        where += ' AND action=?'
+        args.append(action)
+    if start:
+        where += ' AND substr(at,1,10)>=?'
+        args.append(start)
+    if end:
+        where += ' AND substr(at,1,10)<=?'
+        args.append(end)
+    limit = max(1, min(int(limit), 500))
+    c = conn()
+    total = c.execute('SELECT COUNT(*) FROM audit_log' + where, args).fetchone()[0]
+    rows = [dict(r) for r in c.execute('SELECT id,at,action,bill_id,bill_no,detail,user FROM audit_log' + where
+                                       + ' ORDER BY id DESC LIMIT ? OFFSET ?', args + [limit, max(0, int(offset))]).fetchall()]
+    c.close()
+    return {'rows': rows, 'total': total}
+
+
+# ---------------------------------------------------------------- TONNAGE & PACK SIZES ENGINE (v1.3.0)
+_WT_UNITS = {'g': 1, 'gm': 1, 'gms': 1, 'gr': 1, 'grm': 1, 'gram': 1, 'grams': 1,
+             'kg': 1000, 'kgs': 1000, 'kilo': 1000,
+             'ml': 1, 'l': 1000, 'lt': 1000, 'ltr': 1000, 'ltrs': 1000, 'liter': 1000, 'litre': 1000,
+             'liters': 1000, 'litres': 1000}
+_PACK_FWD = re.compile(r'((?:\d+(?:\.\d+)?\s*[x\u00d7*]\s*)+)(\d+(?:\.\d+)?)\s*([a-z]+)', re.I)
+_PACK_REV = re.compile(r'(\d+(?:\.\d+)?)\s*([a-z]+)\s*[x\u00d7*]\s*(\d+(?:\.\d+)?)(?![\d.]*\s*[a-z])', re.I)
+_DBP = re.compile(r'\bDBP\b\s*[-_]?\s*(\d+(?:\.\d+)?)\s*(?:kgs|kg)?(?![a-z0-9.])', re.I)
+_DBPX = re.compile(r'\b(?:DBP|DCO)\b\s*[-_]?\s*(\d+(?:\.\d+)?)\s*[x\u00d7*]\s*(\d+(?:\.\d+)?)(?![a-z0-9.])', re.I)
+_DCO5 = re.compile(r'\bDCO\b\s*[-_]?\s*5(?![a-z0-9.x\u00d7*])', re.I)
+
+def _pack_match(sku):
+    key = sku or ''
+    for m in _PACK_FWD.finditer(key):
+        g = _WT_UNITS.get(m.group(3).lower())
+        if not g:
+            continue
+        n = 1.0
+        for x in re.findall(r'\d+(?:\.\d+)?', m.group(1)):
+            n *= float(x)
+        w = float(m.group(2)) * g
+        if n > 0 and w > 0:
+            return n, w, m.span()
+    for m in _PACK_REV.finditer(key):
+        g = _WT_UNITS.get(m.group(2).lower())
+        n, w = float(m.group(3)), float(m.group(1)) * (g or 0)
+        if g and n > 0 and w > 0:
+            return n, w, m.span()
+    m = _DBPX.search(key)
+    if m and float(m.group(1)) > 0 and float(m.group(2)) > 0:
+        return float(m.group(2)), float(m.group(1)) * 1000, m.span()
+    m = _DCO5.search(key)
+    if m:
+        return 4.0, 5000.0, m.span()
+    m = _DBP.search(key)
+    if m and float(m.group(1)) > 0:
+        return 1.0, float(m.group(1)) * 1000, m.span()
+    return None
+
+def parse_pack(sku):
+    r = _pack_match(sku)
+    return (r[0], r[1]) if r else None
+
+def _norm_name(t):
+    return ' '.join(re.sub(r'[^a-z0-9]+', ' ', (t or '').lower()).split())
+
+def _pack_key(brand, sku):
+    return _norm_name(brand) + '|' + _norm_name(sku)
+
+_WT_TOKEN = re.compile(r'(\d+(?:\.\d+)?)\s*(kgs|kg|kilo|gms|gm|grams|gram|grm|gr|g|ml|ltrs|ltr|lt|liters|litres|liter|litre|l)(?![a-z])', re.I)
+
+def _split_weight(sku):
+    t = sku or ''
+    pk = _pack_match(t)
+    if pk:
+        a, b = pk[2]
+        t = t[:a] + ' ' + t[b:]
+        w = pk[1]
+    else:
+        toks = _WT_TOKEN.findall(t)
+        w = float(toks[0][0]) * _WT_UNITS[toks[0][1].lower()] if len(toks) == 1 else None
+    return _norm_name(_WT_TOKEN.sub(' ', t)), w
+
+def _old_name_packs(c):
+    by_brand, by_sku = {}, {}
+    for p in c.execute('SELECT brand, sku FROM products').fetchall():
+        pk = _pack_match(p['sku'])
+        if not pk:
+            continue
+        base, _ = _split_weight(p['sku'])
+        if not base:
+            continue
+        pack = (pk[0], pk[1])
+        for w in (pk[1], None):
+            by_brand.setdefault((_norm_name(p['brand']), base, w), set()).add(pack)
+            by_sku.setdefault((base, w), set()).add(pack)
+    return by_brand, by_sku
+
+def _lookup_old(by_brand, by_sku, brand, sku):
+    base, w = _split_weight(sku)
+    if not base:
+        return None
+    for cand in (by_brand.get((_norm_name(brand), base, w)),
+                 by_brand.get((_norm_name(brand), base, None)),
+                 by_sku.get((base, w)),
+                 by_sku.get((base, None))):
+        if cand and len(cand) == 1:
+            return next(iter(cand))
+    return None
+
+TONNAGE_GROUPS = {
+    'customer': "COALESCE(NULLIF(TRIM(b.customer), ''), 'Cash Customer')",
+    'brand': "COALESCE(NULLIF(TRIM(l.brand), ''), '(No Brand)')",
+    'sku': "COALESCE(NULLIF(TRIM(l.sku), ''), '(No SKU)')",
+    'section': "COALESCE(NULLIF(TRIM(b.section), ''), '(No Section)')",
+    'booker': "COALESCE(NULLIF(TRIM(b.order_booker), ''), '(No Booker)')",
+    'company': "COALESCE(NULLIF(TRIM(b.company), ''), '(No Company)')",
+}
+
+def tonnage_data(start='', end='', q='', company='', section='', booker='', group='customer'):
+    group = group if group in TONNAGE_GROUPS else 'customer'
+    expr = TONNAGE_GROUPS[group]
+    frm = " FROM bill_lines l JOIN bills b ON b.id=l.bill_id WHERE b.status<>'cancelled'"
+    args = []
+    if start:
+        frm += ' AND substr(b.bill_date,1,10)>=?'
+        args.append(start)
+    if end:
+        frm += ' AND substr(b.bill_date,1,10)<=?'
+        args.append(end)
+    if q:
+        frm += ' AND b.customer LIKE ?'
+        args.append(f'%{q}%')
+    fw, fa = bill_filter_sql(company, section, booker)
+    frm += fw
+    args += fa
+    c = conn()
+    lines = c.execute(f"SELECT {expr} AS name, l.brand AS brand, l.sku AS sku, "
+                      f"COALESCE(SUM(l.ctn_qty),0) AS ctn, COALESCE(SUM(l.unit_qty),0) AS units{frm} GROUP BY 1,2,3", args).fetchall()
+    bills_by = {r['name']: r['bills'] for r in c.execute(
+        f"SELECT {expr} AS name, COUNT(DISTINCT b.id) AS bills{frm} GROUP BY 1", args).fetchall()}
+    total_bills = c.execute(f"SELECT COUNT(DISTINCT b.id){frm}", args).fetchone()[0]
+    by_brand, by_sku = _old_name_packs(c)
+    saved = {r['key']: (r['pieces'], r['unit_g']) for r in c.execute('SELECT key, pieces, unit_g FROM sku_packs').fetchall()}
+    c.close()
+    agg, missing, matched_old = {}, {}, set()
+    for r in lines:
+        ctn, units = float(r['ctn'] or 0), float(r['units'] or 0)
+        if not ctn and not units:
+            continue
+        a = agg.setdefault(r['name'], {'name': r['name'], 'bills': bills_by.get(r['name'], 0), 'ctn': 0.0, 'units': 0.0, 'grams': 0.0})
+        pk = None
+        ov = saved.get(_pack_key(r['brand'], r['sku']))
+        if ov:
+            unit = ov[1] or _split_weight(r['sku'])[1]
+            if unit:
+                pk = (float(ov[0]), float(unit))
+        if not pk:
+            pk = parse_pack(r['sku'])
+        if not pk:
+            pk = _lookup_old(by_brand, by_sku, r['brand'], r['sku'])
+            if pk:
+                matched_old.add((r['brand'], r['sku'], pk[0], pk[1]))
+        if pk:
+            pieces_per_ctn, gram_per_piece = pk
+            a['ctn'] += ctn
+            a['units'] += units
+            a['grams'] += (ctn * pieces_per_ctn + units) * gram_per_piece
+        else:
+            k = (r['brand'], r['sku'])
+            m = missing.setdefault(k, {'brand': r['brand'], 'sku': r['sku'], 'ctn': 0.0, 'units': 0.0, 'pieces': '', 'unit_g': ''})
+            m['ctn'] += ctn
+            m['units'] += units
+            if ov:
+                m['pieces'] = ov[0]
+                m['unit_g'] = ov[1] or ''
+    total_grams = sum(v['grams'] for v in agg.values())
+    rows = []
+    for v in agg.values():
+        kg = round(v['grams'] / 1000.0, 2)
+        tons = round(kg / 1000.0, 3)
+        rows.append({
+            'name': v['name'],
+            'bills': v['bills'],
+            'ctn': round(v['ctn'], 2),
+            'units': round(v['units'], 2),
+            'kg': kg,
+            'tons': tons,
+            'share_pct': round((v['grams'] * 100.0 / total_grams), 1) if total_grams else 0.0,
+        })
+    rows.sort(key=lambda x: x['kg'], reverse=True)
+    total_kg = round(total_grams / 1000.0, 2)
+    total_tons = round(total_kg / 1000.0, 3)
+    return {
+        'rows': rows,
+        'bills': total_bills,
+        'total_ctn': round(sum(r['ctn'] for r in rows), 2),
+        'total_units': round(sum(r['units'] for r in rows), 2),
+        'total_kg': total_kg,
+        'total_tons': total_tons,
+        'group': group,
+        'label': group.title(),
+        'no_weight': sorted(missing.values(), key=lambda m: (m['brand'].lower(), m['sku'].lower()))
+    }
+
+@app.get('/api/reports/tonnage')
+def tonnage_report(start: str = '', end: str = '', q: str = '', company: str = '', section: str = '',
+                   booker: str = '', group: str = 'customer', format: str = 'json', sort: str = '', dir: str = 'desc'):
+    d = tonnage_data(start, end, q, company, section, booker, group)
+    if sort in ('name', 'bills', 'ctn', 'units', 'kg', 'tons', 'share_pct'):
+        rev = (dir or 'desc').lower() != 'asc'
+        if sort == 'name':
+            d['rows'].sort(key=lambda x: str(x['name']).lower(), reverse=rev)
+        else:
+            d['rows'].sort(key=lambda x: (x[sort], str(x['name']).lower()), reverse=rev)
+    fmt = (format or 'json').lower()
+    if fmt == 'json':
+        return d
+    today = datetime.date.today().isoformat()
+    if fmt == 'csv':
+        buf = StringIO()
+        w = csv.writer(buf)
+        w.writerow(['#', d['label'], 'Bills', 'Cartons', 'Loose Units', 'Weight (KG)', 'Tonnage (Tons)', 'Share %'])
+        for i, r in enumerate(d['rows'], 1):
+            w.writerow([i, r['name'], r['bills'], r['ctn'], r['units'], f"{r['kg']:.2f}", f"{r['tons']:.3f}", r['share_pct']])
+        w.writerow(['', 'TOTAL', d['bills'], d['total_ctn'], d['total_units'], f"{d['total_kg']:.2f}", f"{d['total_tons']:.3f}", ''])
+        return Response(('﻿' + buf.getvalue()).encode('utf-8'), media_type='text/csv',
+                        headers={'Content-Disposition': f'attachment; filename="Tonnage_{d["group"]}_{today}.csv"'})
+    return d
+
+def _pos_num(v, what, maxv):
+    t = str(v if v is not None else '').strip().replace(',', '')
+    if not t:
+        return None
+    try:
+        x = float(t)
+    except ValueError:
+        raise ValueError(f'{what} number hona chahiye ("{t}")')
+    if not (0 < x <= maxv):
+        raise ValueError(f'{what} 0 se bara aur {maxv:g} se chhota hona chahiye ({t})')
+    return x
+
+def _save_packs(items):
+    c = conn()
+    saved, errors = 0, []
+    try:
+        for i, it in enumerate(items, 1):
+            brand, sku = clean(it.get('brand'), 100), clean(it.get('sku'), 200)
+            try:
+                pieces = _pos_num(it.get('pieces'), 'Pieces per carton', 100000)
+                unit_g = _pos_num(it.get('unit_g'), 'Unit weight (g)', 100000000)
+            except ValueError as e:
+                errors.append(f'{i}. {sku or "(SKU khali)"}: {e}')
+                continue
+            if not sku or pieces is None:
+                continue
+            c.execute('INSERT INTO sku_packs(key,brand,sku,pieces,unit_g,updated_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP) '
+                      'ON CONFLICT(key) DO UPDATE SET brand=excluded.brand, sku=excluded.sku, pieces=excluded.pieces, '
+                      'unit_g=excluded.unit_g, updated_at=CURRENT_TIMESTAMP',
+                      (_pack_key(brand, sku), brand, sku, pieces, unit_g))
+            saved += 1
+        c.commit()
+    finally:
+        c.close()
+    return saved, errors
+
+@app.get('/api/tonnage/packs')
+def list_packs():
+    c = conn()
+    rows = [dict(r) for r in c.execute('SELECT brand, sku, pieces, unit_g FROM sku_packs ORDER BY brand COLLATE NOCASE, sku COLLATE NOCASE').fetchall()]
+    c.close()
+    return rows
+
+@app.post('/api/tonnage/packs')
+def save_packs(payload: dict):
+    items = payload.get('items') if isinstance(payload, dict) else None
+    if not isinstance(items, list) or not items:
+        raise HTTPException(400, 'Koi SKU nahi bheja gaya')
+    saved, errors = _save_packs(items[:2000])
+    if errors and not saved:
+        raise HTTPException(400, '; '.join(errors[:3]))
+    return {'ok': True, 'saved': saved, 'errors': errors}
+
+@app.delete('/api/tonnage/packs')
+def delete_pack(brand: str = '', sku: str = ''):
+    c = conn()
+    n = c.execute('DELETE FROM sku_packs WHERE key=?', (_pack_key(brand, sku),)).rowcount
+    c.commit()
+    c.close()
+    if not n:
+        raise HTTPException(404, 'Ye pack size nahi mila')
+    return {'ok': True}
+
+@app.post('/api/tonnage/packs/import')
+async def import_packs(request: Request):
+    raw = await request.body()
+    if not raw:
+        raise HTTPException(400, 'File khali hai')
+    data = read_table(raw)
+    if len(data) < 2:
+        raise HTTPException(400, 'File mein header ke ilawa koi data nahi mila')
+    col = {}
+    for i, h in enumerate(data[0]):
+        nh = norm_header(h)
+        if nh == 'brand' and 'brand' not in col:
+            col['brand'] = i
+        elif nh.startswith('sku') and 'sku' not in col:
+            col['sku'] = i
+        elif 'pieces' in nh and 'pieces' not in col:
+            col['pieces'] = i
+        elif 'unitweight' in nh and 'unit_g' not in col:
+            col['unit_g'] = i
+    if 'sku' not in col or 'pieces' not in col:
+        raise HTTPException(400, 'Header mein "SKU" aur "Pieces per Carton" ke column zaroori hain')
+    cell = lambda r, k: r[col[k]] if k in col and col[k] < len(r) else ''
+    items = [{'brand': cell(r, 'brand'), 'sku': cell(r, 'sku'), 'pieces': cell(r, 'pieces'), 'unit_g': cell(r, 'unit_g')} for r in data[1:]]
+    blank = sum(1 for it in items if not str(it['pieces']).strip())
+    saved, errors = _save_packs(items)
+    return {'ok': True, 'saved': saved, 'skipped_blank': blank, 'errors': errors[:10], 'error_count': len(errors)}
+
+
+# ---------------------------------------------------------------- PRICE STRUCTURE REPORT (v1.3.0)
+def price_structure_rows(brand='', q=''):
+    c = conn()
+    sql = 'SELECT brand, sku, carton_price, unit_price FROM products WHERE active=1'
+    args = []
+    if brand:
+        sql += ' AND LOWER(brand)=LOWER(?)'
+        args.append(brand)
+    if q:
+        sql += ' AND (sku LIKE ? OR brand LIKE ?)'
+        args += [f'%{q}%'] * 2
+    sql += ' ORDER BY brand COLLATE NOCASE, sku COLLATE NOCASE'
+    rows = [dict(r) for r in c.execute(sql, args).fetchall()]
+    c.close()
+    return rows
+
+@app.get('/api/reports/price-structure')
+def price_structure(format: str = 'csv', brand: str = '', q: str = ''):
+    rows = price_structure_rows(brand, q)
+    today = datetime.date.today().isoformat()
+    base = f'Price_Structure_{today}'
+    head = ['#', 'Brand', 'SKU Description', 'Carton Price', 'Unit Price']
+    fmt = (format or 'csv').lower()
+    if fmt == 'csv':
+        buf = StringIO()
+        w = csv.writer(buf)
+        w.writerow(head)
+        for i, r in enumerate(rows, 1):
+            w.writerow([i, r['brand'], r['sku'], f"{r['carton_price']:.2f}", f"{r['unit_price']:.2f}"])
+        return Response(('﻿' + buf.getvalue()).encode('utf-8'), media_type='text/csv',
+                        headers={'Content-Disposition': f'attachment; filename="{base}.csv"'})
+    return {'rows': rows}
+
+
+# ---------------------------------------------------------------- BACKUP MANAGER & DAEMON (v1.3.0)
+BACKUP_KEEP = 30
+_BK_RE = re.compile(r'^manual_biller_(\d{4}-\d{2}-\d{2})_(\d{2})(\d{2})(\d{2})_(auto|manual)\.db$')
+_backup_lock = threading.Lock()
+
+def backup_extra_dir():
+    try:
+        c = conn()
+        r = c.execute("SELECT value FROM app_settings WHERE key='backup_extra_dir'").fetchone()
+        c.close()
+        if r is None:
+            return ''
+        return r['value'] or ''
+    except Exception:
+        return ''
+
+def list_backups(folder=None):
+    out = []
+    bdir = folder or BACKUPS_DIR
+    try:
+        names = os.listdir(bdir)
+    except OSError:
+        return out
+    for n in names:
+        m = _BK_RE.match(n)
+        if not m:
+            continue
+        try:
+            size = os.path.getsize(os.path.join(bdir, n))
+        except OSError:
+            continue
+        out.append({'name': n, 'size': size, 'at': f'{m.group(1)} {m.group(2)}:{m.group(3)}:{m.group(4)}', 'kind': m.group(5)})
+    out.sort(key=lambda x: x['name'], reverse=True)
+    return out
+
+def prune_backups(folder):
+    for kind in ('auto', 'manual'):
+        for f in [x for x in list_backups(folder) if x['kind'] == kind][BACKUP_KEEP:]:
+            try:
+                os.remove(os.path.join(folder, f['name']))
+            except OSError:
+                pass
+
+def make_backup(kind='manual'):
+    with _backup_lock:
+        os.makedirs(BACKUPS_DIR, exist_ok=True)
+        name = f"manual_biller_{datetime.datetime.now().strftime('%Y-%m-%d_%H%M%S')}_{kind}.db"
+        path = os.path.join(BACKUPS_DIR, name)
+        if not os.path.exists(path):
+            src = sqlite3.connect(DB)
+            dst = sqlite3.connect(path)
+            try:
+                src.backup(dst)
+            finally:
+                dst.close()
+                src.close()
+            chk = sqlite3.connect(path)
+            try:
+                ok = chk.execute('PRAGMA quick_check').fetchone()[0] == 'ok'
+            finally:
+                chk.close()
+            if not ok:
+                os.remove(path)
+                raise RuntimeError('Backup file verification failed')
+        copied, copy_error = '', ''
+        extra = backup_extra_dir()
+        if extra:
+            try:
+                os.makedirs(extra, exist_ok=True)
+                shutil.copy2(path, os.path.join(extra, name))
+                prune_backups(extra)
+                copied = extra
+            except Exception as e:
+                copy_error = str(e)
+        prune_backups(BACKUPS_DIR)
+        m = _BK_RE.match(name)
+        return {'name': name, 'size': os.path.getsize(path), 'kind': kind, 'at': f'{m.group(1)} {m.group(2)}:{m.group(3)}:{m.group(4)}',
+                'copied_to': copied, 'copy_error': copy_error}
+
+def _backup_loop():
+    while True:
+        try:
+            today = datetime.date.today().isoformat()
+            if not any(f['at'].startswith(today) and f['kind'] == 'auto' for f in list_backups()):
+                make_backup('auto')
+        except Exception as e:
+            print('Auto backup error:', e)
+        time.sleep(1800)
+
+def start_backup_thread():
+    threading.Thread(target=_backup_loop, daemon=True, name='auto-backup').start()
+
+try:
+    start_backup_thread()
+except Exception as _bk_err:
+    print('Backup thread error:', _bk_err)
+
+@app.get('/api/backup/list')
+def backup_list():
+    extra = backup_extra_dir()
+    return {'dir': BACKUPS_DIR, 'extra_dir': extra, 'keep': BACKUP_KEEP, 'files': list_backups()[:60],
+            'db_size': os.path.getsize(DB) if os.path.exists(DB) else 0,
+            'extra_ok': bool(extra) and os.path.isdir(extra)}
+
+@app.post('/api/backup/now')
+def backup_now():
+    try:
+        return make_backup('manual')
+    except Exception as e:
+        raise HTTPException(500, f'Backup nahi ban saka: {e}')
+
+@app.post('/api/backup/config')
+def backup_config(payload: dict):
+    d = clean((payload or {}).get('extra_dir', ''), 400)
+    if d and not check_dir_writable(d):
+        raise HTTPException(400, 'Ye folder nahi ban saka ya is mein permission nahi hai.')
+    c = conn()
+    c.execute("INSERT OR REPLACE INTO app_settings(key, value) VALUES('backup_extra_dir', ?)", (d,))
+    c.commit()
+    c.close()
+    return {'ok': True, 'extra_dir': d}
+
+@app.get('/api/backup/download')
+def backup_download(name: str):
+    if not _BK_RE.match(name):
+        raise HTTPException(400, 'Ghalat file ka naam')
+    p = os.path.join(BACKUPS_DIR, name)
+    if not os.path.isfile(p):
+        raise HTTPException(404, 'Backup nahi mila')
+    return FileResponse(p, filename=name, media_type='application/octet-stream')
 
 @app.get('/api/summary')
 def summary():
@@ -1981,17 +2625,75 @@ def get_dashboard(period: str = 'month'):
 
     # Recent bills ALWAYS ordered strictly by ID DESC so newly created bills appear at the very top!
     recent_bills = [dict(r) for r in c.execute("SELECT id, bill_no, bill_date, customer, address, grand_total, COALESCE(status,'delivered') AS status FROM bills ORDER BY id DESC LIMIT 10").fetchall()]
+
+    # Enriched Analytics (14-day trend, MoM delta, pending alert, bookers)
+    m0 = today.replace(day=1)
+    pm_end = m0 - datetime.timedelta(days=1)
+    pm0 = pm_end.replace(day=1)
+    pm_to = min(pm_end, pm0 + datetime.timedelta(days=today.day - 1))
+    d14 = today - datetime.timedelta(days=13)
+
+    def _tot(a, b):
+        r = c.execute("SELECT COUNT(*) n, COALESCE(SUM(grand_total),0) s FROM bills WHERE status<>'cancelled' "
+                      "AND substr(bill_date,1,10) BETWEEN ? AND ?", (a, b)).fetchone()
+        return {'bills': r['n'], 'sales': round(r['s'], 2)}
+
+    pend_detail = c.execute("SELECT COUNT(*) n, COALESCE(SUM(grand_total),0) s, MIN(substr(bill_date,1,10)) oldest FROM bills WHERE status='pending'").fetchone()
+    by_day = {r['d']: round(r['s'], 2) for r in c.execute(
+        "SELECT substr(bill_date,1,10) d, SUM(grand_total) s FROM bills WHERE status<>'cancelled' AND substr(bill_date,1,10)>=? GROUP BY 1", (d14.isoformat(),))}
+    days = [{'date': (d14 + datetime.timedelta(days=i)).isoformat(),
+             'sales': by_day.get((d14 + datetime.timedelta(days=i)).isoformat(), 0)} for i in range(14)]
+    bookers_breakdown = [{'name': r['name'], 'bills': r['n'], 'sales': round(r['s'], 2)} for r in c.execute(
+        "SELECT COALESCE(NULLIF(TRIM(order_booker),''), '(No Booker)') name, COUNT(*) n, COALESCE(SUM(grand_total),0) s FROM bills "
+        "WHERE status<>'cancelled' AND substr(bill_date,1,10)>=? GROUP BY 1 ORDER BY s DESC, name LIMIT 10", (m0.isoformat(),)).fetchall()]
+
+    today_stat = _tot(today.isoformat(), today.isoformat())
+    month_stat = _tot(m0.isoformat(), today.isoformat())
+    prev_month_stat = _tot(pm0.isoformat(), pm_to.isoformat())
+
     c.close()
-    
+
+    try:
+        tm = tonnage_data(start=m0.isoformat(), end=today.isoformat())
+        tt = tonnage_data(start=today.isoformat(), end=today.isoformat())
+        tonnage_summary = {
+            'month_kg': tm['total_kg'],
+            'month_tons': tm['total_tons'],
+            'today_kg': tt['total_kg'],
+            'today_tons': tt['total_tons'],
+            'no_weight': len(tm['no_weight']),
+        }
+    except Exception:
+        tonnage_summary = None
+    bks = list_backups()
+    last_backup = bks[0] if bks else None
+
     detected_archives = _get_cached_detected_archives()
     return {
         'period': period,
         'period_title': period_title,
         'start_date': start_date,
         'end_date': end_date,
+        'today': today_stat,
+        'month': month_stat,
+        'prev_month': prev_month_stat,
+        'tonnage': tonnage_summary,
+        'last_backup': last_backup,
+        'days': days,
+        'bookers': bookers_breakdown,
+        'pending_detail': {'bills': pend_detail['n'], 'sales': round(pend_detail['s'], 2), 'oldest': pend_detail['oldest'] or ''},
         'metrics': {
             'total_sales': round(sales_row['total_sales'], 2),
             'total_bills': sales_row['total_bills'],
+            'total_customers': cust_active_count,
+            'registered_customers': total_registered_cust,
+            'total_products': prod_count
+        },
+        'stats': {
+            'total_bills': sales_row['total_bills'],
+            'total_sales': round(sales_row['total_sales'], 2),
+            'active_customers': cust_active_count,
+            'pending_bills': pend_detail['n'],
             'total_customers': cust_active_count,
             'registered_customers': total_registered_cust,
             'total_products': prod_count
@@ -2594,7 +3296,14 @@ def run_desktop():
         min_size=(1000, 650),
         background_color="#15263E"
     )
-    webview.start(icon=icon_path if os.path.exists(icon_path) else None)
+    webview.settings['ALLOW_DOWNLOADS'] = True
+    try:
+        webview.start(icon=icon_path if os.path.exists(icon_path) else None)
+    finally:
+        try:
+            autopilot_service.shutdown()
+        except Exception:
+            pass
 
 
 
@@ -3056,6 +3765,43 @@ def update_outlet(oid: int, payload: dict):
         c.close()
     return {'ok': True}
 
+
+
+@app.post('/api/bills/{bid}/save-pdf')
+def save_bill_pdf(bid: int):
+    """Save invoice PDF directly to Documents\\Waseem_Traders\\Invoices folder."""
+    return {'ok': True, 'path': get_or_generate_bill_pdf(bid)}
+
+@app.get('/api/outlets/{oid}')
+def get_outlet(oid: int):
+    """Outlet detail for live customer edit in invoice modal."""
+    c = conn()
+    r = c.execute('SELECT o.id,o.company,o.cust_code,o.name,o.owner,o.phone,o.address,o.channel,o.visit_day,o.notes,'
+                  's.name AS section,b.name AS booker FROM outlets o LEFT JOIN sections s ON s.id=o.section_id '
+                  'LEFT JOIN bookers b ON b.id=s.booker_id WHERE o.id=?', (oid,)).fetchone()
+    c.close()
+    if not r:
+        raise HTTPException(404, 'Customer nahi mila')
+    return dict(r)
+
+@app.post('/api/outlets/{oid}/rename')
+def rename_outlet(oid: int, payload: dict):
+    """Outlet rename helper with collision detection."""
+    name = clean((payload or {}).get('name', ''), 200)
+    if not name:
+        raise HTTPException(400, 'Naya naam likhna zaroori hai')
+    c = conn()
+    try:
+        r = c.execute('SELECT name,address,cust_code,company FROM outlets WHERE id=?', (oid,)).fetchone()
+        if not r:
+            raise HTTPException(404, 'Customer nahi mila')
+        if not r['cust_code'] and name.lower() != (r['name'] or '').lower() and outlet_exists(c, name, r['address'], r['company'], oid):
+            raise HTTPException(409, 'Is naam aur address ka customer pehle se maujood hai')
+        c.execute('UPDATE outlets SET name=? WHERE id=?', (name, oid))
+        c.commit()
+    finally:
+        c.close()
+    return {'ok': True, 'name': name, 'old_name': r['name']}
 
 @app.delete('/api/outlets/{oid}')
 def delete_outlet(oid: int):
