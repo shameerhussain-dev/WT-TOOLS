@@ -80,7 +80,7 @@ def check_dir_writable(path: str) -> bool:
     except Exception:
         return False
 
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.3.1"
 
 # Persistent Storage Location Configuration
 CONFIG_STORAGE_DIR = os.path.join(os.environ.get('APPDATA', APP_DIR), 'WT_Tools')
@@ -396,10 +396,28 @@ def init_db():
         'show_urdu': 'true',
         'invoice_template': 'modern',
         'thermal_roll_width_mm': '80',
-        'thermal_top_margin_mm': '0'
+        'thermal_top_margin_mm': '0',
+        'bill_retention_period': '0',
+        'auto_clean_on_startup': 'false',
+        'ui_theme': 'light',
+        'ui_accent': 'blue',
+        'ui_density': 'comfortable',
+        'ui_text_size': 'normal',
+        'ui_navigation_layout': 'flat',
+        'ui_layout_preset': 'standard',
+        'section_as_address_fallback': 'true',
+        'show_app_header': 'true',
+
+        'show_invoice_header': 'true'
     }
     for k, v in defaults.items():
         c.execute('INSERT OR IGNORE INTO app_settings(key, value) VALUES(?, ?)', (k, v))
+
+    # Make the first release with explicit themes start in Light mode for existing databases too.
+    migrated = c.execute("SELECT value FROM app_settings WHERE key='ui_theme_light_default_migration'").fetchone()
+    if not migrated:
+        c.execute("UPDATE app_settings SET value='light' WHERE key='ui_theme'")
+        c.execute("INSERT OR REPLACE INTO app_settings(key, value) VALUES('ui_theme_light_default_migration', '1')")
 
     c.commit()
     c.close()
@@ -520,13 +538,138 @@ def home():
 
 
 # ---------------------------------------------------------------- BILLING & PRODUCTS API
+def _resolve_pack_meta(brand: str, sku: str, saved_map: dict, by_brand: dict, by_sku: dict) -> dict:
+    """Resolve effective carton pieces, unit weight (g/ml), and source for a product SKU."""
+    ov = saved_map.get(_pack_key(brand, sku))
+    if ov:
+        pieces = float(ov[0]) if ov[0] else None
+        unit_g = float(ov[1]) if ov[1] else _split_weight(sku)[1]
+        ctn_kg = round((pieces * unit_g) / 1000.0, 3) if pieces and unit_g else None
+        return {
+            'pieces': pieces,
+            'unit_g': unit_g,
+            'ctn_weight_kg': ctn_kg,
+            'pack_source': 'override',
+        }
+    pk = parse_pack(sku) or _lookup_old(by_brand, by_sku, brand, sku)
+    if pk:
+        pieces, unit_g = float(pk[0]), float(pk[1])
+        return {
+            'pieces': pieces,
+            'unit_g': unit_g,
+            'ctn_weight_kg': round((pieces * unit_g) / 1000.0, 3),
+            'pack_source': 'parsed',
+        }
+    partial_w = _split_weight(sku)[1]
+    return {
+        'pieces': None,
+        'unit_g': float(partial_w) if partial_w else None,
+        'ctn_weight_kg': None,
+        'pack_source': 'missing',
+    }
+
+
+def _apply_product_pack_payload(c, old_brand: str, old_sku: str, new_brand: str, new_sku: str, payload: dict):
+    """Persist, migrate, or clear sku_packs entry when creating or updating a product."""
+    old_key = _pack_key(old_brand, old_sku) if old_sku else ''
+    new_key = _pack_key(new_brand, new_sku)
+
+    if payload.get('clear_pack_override'):
+        keys = [k for k in {old_key, new_key} if k]
+        if keys:
+            c.execute(f"DELETE FROM sku_packs WHERE key IN ({','.join(['?']*len(keys))})", keys)
+        return
+
+    raw_pieces = payload.get('pieces')
+    raw_unit_g = payload.get('unit_g')
+    if 'pieces' in payload and str(raw_pieces or '').strip() != '':
+        try:
+            pieces = _pos_num(raw_pieces, 'Pieces per carton', 100000)
+            unit_g = _pos_num(raw_unit_g, 'Unit weight (g)', 100000000) if str(raw_unit_g or '').strip() != '' else None
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        if old_key and old_key != new_key:
+            c.execute('DELETE FROM sku_packs WHERE key=?', (old_key,))
+        c.execute(
+            'INSERT INTO sku_packs(key,brand,sku,pieces,unit_g,updated_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP) '
+            'ON CONFLICT(key) DO UPDATE SET brand=excluded.brand, sku=excluded.sku, pieces=excluded.pieces, '
+            'unit_g=excluded.unit_g, updated_at=CURRENT_TIMESTAMP',
+            (new_key, new_brand, new_sku, pieces, unit_g),
+        )
+    elif old_key and old_key != new_key:
+        prev = c.execute('SELECT pieces, unit_g FROM sku_packs WHERE key=?', (old_key,)).fetchone()
+        if prev:
+            c.execute('DELETE FROM sku_packs WHERE key=?', (old_key,))
+            c.execute(
+                'INSERT INTO sku_packs(key,brand,sku,pieces,unit_g,updated_at) VALUES(?,?,?,?,?,CURRENT_TIMESTAMP) '
+                'ON CONFLICT(key) DO UPDATE SET brand=excluded.brand, sku=excluded.sku, pieces=excluded.pieces, '
+                'unit_g=excluded.unit_g, updated_at=CURRENT_TIMESTAMP',
+                (new_key, new_brand, new_sku, prev['pieces'], prev['unit_g']),
+            )
+
+
 @app.get('/api/products')
 def products(q: str = ''):
     c = conn()
     rows = c.execute("SELECT * FROM products WHERE active=1 AND (sku LIKE ? OR brand LIKE ?) ORDER BY brand,sku",
                      (f'%{q}%', f'%{q}%')).fetchall()
+    saved_map = {r['key']: (r['pieces'], r['unit_g']) for r in c.execute('SELECT key, pieces, unit_g FROM sku_packs').fetchall()}
+    by_brand, by_sku = _old_name_packs(c)
     c.close()
-    return [dict(x) for x in rows]
+    out = []
+    for x in rows:
+        d = dict(x)
+        d.update(_resolve_pack_meta(d['brand'], d['sku'], saved_map, by_brand, by_sku))
+        out.append(d)
+    return out
+
+
+@app.get('/api/products/{pid}/details')
+def product_details(pid: int):
+    """Return full linked pricing, pack size / tonnage telemetry, and lifetime sales volume for a product."""
+    c = conn()
+    row = c.execute('SELECT * FROM products WHERE id=?', (pid,)).fetchone()
+    if not row:
+        c.close()
+        raise HTTPException(404, 'Product not found')
+    d = dict(row)
+    saved_map = {r['key']: (r['pieces'], r['unit_g']) for r in c.execute('SELECT key, pieces, unit_g FROM sku_packs').fetchall()}
+    by_brand, by_sku = _old_name_packs(c)
+    pack_meta = _resolve_pack_meta(d['brand'], d['sku'], saved_map, by_brand, by_sku)
+    parsed = parse_pack(d['sku'])
+    sales = c.execute(
+        "SELECT COUNT(DISTINCT b.id) AS bills_count, COALESCE(SUM(l.ctn_qty),0) AS total_ctn, "
+        "COALESCE(SUM(l.unit_qty),0) AS total_units, COALESCE(SUM(l.amount),0) AS total_revenue "
+        "FROM bill_lines l JOIN bills b ON b.id=l.bill_id "
+        "WHERE b.status<>'cancelled' AND LOWER(TRIM(l.sku))=LOWER(TRIM(?)) "
+        "AND (TRIM(l.brand)='' OR LOWER(TRIM(l.brand))=LOWER(TRIM(?)))",
+        (d['sku'], d['brand']),
+    ).fetchone()
+    c.close()
+
+    total_ctn = float(sales['total_ctn'] or 0)
+    total_units = float(sales['total_units'] or 0)
+    pieces = pack_meta.get('pieces')
+    unit_g = pack_meta.get('unit_g')
+    total_kg = None
+    total_tons = None
+    if pieces and unit_g:
+        grams = (total_ctn * pieces + total_units) * unit_g
+        total_kg = round(grams / 1000.0, 2)
+        total_tons = round(grams / 1000000.0, 3)
+
+    d.update(pack_meta)
+    d['parsed_pieces'] = float(parsed[0]) if parsed else None
+    d['parsed_unit_g'] = float(parsed[1]) if parsed else None
+    d['sales'] = {
+        'bills_count': int(sales['bills_count'] or 0),
+        'total_ctn': round(total_ctn, 2),
+        'total_units': round(total_units, 2),
+        'total_revenue': round(float(sales['total_revenue'] or 0), 2),
+        'total_kg': total_kg,
+        'total_tons': total_tons,
+    }
+    return d
 
 @app.get('/api/brands')
 def brands():
@@ -568,8 +711,13 @@ def add_product(payload: dict):
         c.execute('INSERT OR IGNORE INTO brands(name) VALUES(?)', (brand,))
         cur = c.execute('INSERT INTO products(brand,sku,carton_price,unit_price,active) VALUES(?,?,?,?,1)',
                         (brand, sku, cp, up))
-        c.commit()
         pid = cur.lastrowid
+        _apply_product_pack_payload(c, '', '', brand, sku, payload)
+        c.commit()
+    except HTTPException:
+        c.rollback()
+        c.close()
+        raise
     except sqlite3.IntegrityError:
         c.close()
         raise HTTPException(409, 'This SKU already exists. Use a unique SKU description.')
@@ -618,11 +766,16 @@ def update_product(pid: int, payload: dict):
         c.execute('INSERT OR IGNORE INTO brands(name) VALUES(?)', (brand,))
         c.execute('UPDATE products SET brand=?, sku=?, carton_price=?, unit_price=? WHERE id=?',
                   (brand, sku, cp, up, pid))
+        _apply_product_pack_payload(c, row['brand'], row['sku'], brand, sku, payload)
         old_brand = row['brand']
         if old_brand and old_brand.lower() != brand.lower():
             c.execute('DELETE FROM brands WHERE LOWER(name)=LOWER(?) AND NOT EXISTS '
                       '(SELECT 1 FROM products p WHERE LOWER(p.brand)=LOWER(?))', (old_brand, old_brand))
         c.commit()
+    except HTTPException:
+        c.rollback()
+        c.close()
+        raise
     except sqlite3.IntegrityError:
         c.rollback()
         c.close()
@@ -1605,26 +1758,172 @@ def price_structure_rows(brand='', q=''):
 
 @app.get('/api/reports/price-structure')
 def price_structure(format: str = 'csv', brand: str = '', q: str = ''):
+    data, filename = build_price_structure_export(format, brand, q)
+    media_type = {
+        'csv': 'text/csv; charset=utf-8',
+        'xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'pdf': 'application/pdf',
+    }.get((format or '').lower(), 'application/octet-stream')
+    return Response(data, media_type=media_type,
+                    headers={'Content-Disposition': f'attachment; filename="{filename}"'})
+# ---------------------------------------------------------------- PRODUCT PRICE STRUCTURE SAVE / PRINT ACTIONS
+def build_price_structure_export(fmt: str, brand: str = '', q: str = ''):
+    fmt = (fmt or '').lower()
+    if fmt not in ('pdf', 'xlsx', 'csv'):
+        raise HTTPException(400, 'Choose PDF, Excel, or CSV format.')
     rows = price_structure_rows(brand, q)
-    today = datetime.date.today().isoformat()
-    base = f'Price_Structure_{today}'
-    head = ['#', 'Brand', 'SKU Description', 'Carton Price', 'Unit Price']
-    fmt = (format or 'csv').lower()
+    base = f"Price_Structure_{datetime.date.today().isoformat()}"
+    headers = ['#', 'Brand', 'SKU Description', 'Carton Price (PKR)', 'Unit Price (PKR)']
+
     if fmt == 'csv':
-        buf = StringIO()
-        w = csv.writer(buf)
-        w.writerow(head)
-        for i, r in enumerate(rows, 1):
-            w.writerow([i, r['brand'], r['sku'], f"{r['carton_price']:.2f}", f"{r['unit_price']:.2f}"])
-        return Response(('﻿' + buf.getvalue()).encode('utf-8'), media_type='text/csv',
-                        headers={'Content-Disposition': f'attachment; filename="{base}.csv"'})
-    return {'rows': rows}
+        out = StringIO()
+        writer = csv.writer(out)
+        writer.writerow(headers)
+        for i, row in enumerate(rows, 1):
+            writer.writerow([i, row['brand'], row['sku'], f"{float(row['carton_price'] or 0):.2f}", f"{float(row['unit_price'] or 0):.2f}"])
+        return ('\ufeff' + out.getvalue()).encode('utf-8'), base + '.csv'
+
+    if fmt == 'xlsx':
+        from openpyxl import Workbook
+        from openpyxl.styles import Alignment, Font, PatternFill
+        wb = Workbook()
+        ws = wb.active
+        ws.title = 'Price Structure'
+        ws.append(headers)
+        for i, row in enumerate(rows, 1):
+            ws.append([i, row['brand'], row['sku'], float(row['carton_price'] or 0), float(row['unit_price'] or 0)])
+        for cell in ws[1]:
+            cell.font = Font(bold=True, color='FFFFFF')
+            cell.fill = PatternFill('solid', fgColor='17365D')
+            cell.alignment = Alignment(vertical='center')
+        ws.freeze_panes = 'A2'
+        ws.auto_filter.ref = ws.dimensions
+        for col, width in {'A': 7, 'B': 24, 'C': 48, 'D': 23, 'E': 23}.items():
+            ws.column_dimensions[col].width = width
+        for cells in ws.iter_rows(min_row=2, min_col=4, max_col=5):
+            for cell in cells:
+                cell.number_format = '#,##0.00'
+        out = BytesIO()
+        wb.save(out)
+        return out.getvalue(), base + '.xlsx'
+
+    out = BytesIO()
+    doc = SimpleDocTemplate(out, pagesize=A4, rightMargin=12 * mm, leftMargin=12 * mm,
+                            topMargin=12 * mm, bottomMargin=12 * mm, title='Product Price Structure')
+    styles = getSampleStyleSheet()
+    title = Paragraph('Product Price Structure', styles['Title'])
+    brand_text = escape(brand) if brand else 'All brands'
+    subtitle = Paragraph(f'Brand: {brand_text} &nbsp; | &nbsp; {len(rows)} products', styles['Normal'])
+    data = [headers]
+    data.extend([[i, row['brand'], row['sku'], f"{float(row['carton_price'] or 0):,.2f}", f"{float(row['unit_price'] or 0):,.2f}"]
+                 for i, row in enumerate(rows, 1)])
+    table = Table(data, colWidths=[9 * mm, 35 * mm, 73 * mm, 32 * mm, 32 * mm], repeatRows=1)
+    table_styles = [
+        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#17365D')),
+        ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+        ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+        ('FONTSIZE', (0, 0), (-1, -1), 8),
+        ('LEADING', (0, 0), (-1, -1), 10),
+        ('ALIGN', (0, 0), (0, -1), 'CENTER'),
+        ('ALIGN', (3, 1), (4, -1), 'RIGHT'),
+        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ('GRID', (0, 0), (-1, -1), .35, colors.HexColor('#CBD5E1')),
+    ]
+    if rows:
+        table_styles.append(('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor('#F3F6FA')]))
+    table.setStyle(TableStyle(table_styles))
+    doc.build([title, Spacer(1, 4 * mm), subtitle, Spacer(1, 5 * mm), table])
+    return out.getvalue(), base + '.pdf'
+
+def pick_price_structure_save_path(filename: str, fmt: str):
+    filters = {
+        'pdf': ('PDF Document (*.pdf)|*.pdf', 'pdf'),
+        'xlsx': ('Excel Workbook (*.xlsx)|*.xlsx', 'xlsx'),
+        'csv': ('CSV File (*.csv)|*.csv', 'csv'),
+    }
+    if fmt not in filters:
+        raise HTTPException(400, 'Choose PDF, Excel, or CSV format.')
+    filter_text, default_ext = filters[fmt]
+    try:
+        ps_code = f"""
+[System.Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms') | Out-Null
+$f = New-Object System.Windows.Forms.SaveFileDialog
+$f.Title = 'Save Product Price List'
+$f.Filter = '{filter_text}'
+$f.DefaultExt = '{default_ext}'
+$f.AddExtension = $true
+$f.FileName = '{filename}'
+$f.OverwritePrompt = $true
+if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{
+    [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+    Write-Output $f.FileName
+}}
+"""
+        encoded = base64.b64encode(ps_code.encode('utf-16le')).decode('ascii')
+        result = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-EncodedCommand', encoded],
+                                capture_output=True, text=True, creationflags=0x08000000)
+        lines = [line.strip() for line in result.stdout.splitlines() if line.strip() and not line.strip().startswith('#<')]
+        return lines[-1] if lines else None
+    except Exception as e:
+        print(f'[PRICE EXPORT] Save dialog failed: {e}')
+        return None
+
+@app.post('/api/reports/price-structure/save')
+def save_price_structure(payload: dict):
+    fmt = str(payload.get('format', '')).lower()
+    brand = str(payload.get('brand', '')).strip()
+    data, filename = build_price_structure_export(fmt, brand)
+    path = pick_price_structure_save_path(filename, fmt)
+    if not path:
+        return {'cancelled': True}
+    with open(path, 'wb') as f:
+        f.write(data)
+    return {'success': True, 'path': os.path.normpath(path)}
+
+@app.post('/api/reports/price-structure/print')
+def print_price_structure(payload: dict):
+    fmt = str(payload.get('format', '')).lower()
+    brand = str(payload.get('brand', '')).strip()
+    data, filename = build_price_structure_export(fmt, brand)
+    stem, ext = os.path.splitext(filename)
+    stamp = datetime.datetime.now().strftime('%H%M%S')
+    path = os.path.join(EXPORTS_DIR, f'{stem}_{stamp}{ext}')
+    with open(path, 'wb') as f:
+        f.write(data)
+    try:
+        os.startfile(os.path.normpath(path), 'print')
+        return {'success': True, 'printed': True, 'path': path}
+    except OSError as print_error:
+        # Some Windows file associations can open a document but do not register
+        # a direct-print verb. Open it normally so the user can print from its app.
+        try:
+            os.startfile(os.path.normpath(path))
+            return {
+                'success': True,
+                'printed': False,
+                'opened': True,
+                'path': path,
+                'message': f'Direct printing is unavailable ({print_error}). The file was opened for printing instead.'
+            }
+        except OSError as open_error:
+            raise HTTPException(500, f'Could not print or open the price list: {open_error}')
 
 
 # ---------------------------------------------------------------- BACKUP MANAGER & DAEMON (v1.3.0)
 BACKUP_KEEP = 30
 _BK_RE = re.compile(r'^manual_biller_(\d{4}-\d{2}-\d{2})_(\d{2})(\d{2})(\d{2})_(auto|manual)\.db$')
 _backup_lock = threading.Lock()
+BACKUP_INTERVALS = (15, 30, 60, 120, 360, 720, 1440)
+
+def backup_interval_minutes():
+    try:
+        c = conn()
+        row = c.execute("SELECT value FROM app_settings WHERE key='backup_interval_minutes'").fetchone()
+        c.close()
+        value = int(row['value']) if row and row['value'] else 1440
+        return value if value in BACKUP_INTERVALS else 1440
+    except Exception:
+        return 30
 
 def backup_extra_dir():
     try:
@@ -1657,12 +1956,18 @@ def list_backups(folder=None):
     return out
 
 def prune_backups(folder):
-    for kind in ('auto', 'manual'):
-        for f in [x for x in list_backups(folder) if x['kind'] == kind][BACKUP_KEEP:]:
-            try:
+    files = list_backups(folder)
+    now = datetime.datetime.now().timestamp()
+    # Automatic snapshots expire after seven days; manual backups are never pruned.
+    for f in files:
+        if f['kind'] != 'auto':
+            continue
+        try:
+            age_days = (now - os.path.getmtime(os.path.join(folder, f['name']))) / 86400
+            if age_days > 7:
                 os.remove(os.path.join(folder, f['name']))
-            except OSError:
-                pass
+        except OSError:
+            pass
 
 def make_backup(kind='manual'):
     with _backup_lock:
@@ -1703,12 +2008,24 @@ def make_backup(kind='manual'):
 def _backup_loop():
     while True:
         try:
-            today = datetime.date.today().isoformat()
-            if not any(f['at'].startswith(today) and f['kind'] == 'auto' for f in list_backups()):
+            prune_backups(BACKUPS_DIR)
+            mirror_dir = backup_extra_dir()
+            if mirror_dir:
+                prune_backups(mirror_dir)
+            automatic = [f for f in list_backups() if f['kind'] == 'auto']
+            latest = automatic[0] if automatic else None
+            due = not latest
+            if latest:
+                try:
+                    last_at = datetime.datetime.strptime(latest['at'], '%Y-%m-%d %H:%M:%S')
+                    due = (datetime.datetime.now() - last_at).total_seconds() >= backup_interval_minutes() * 60
+                except ValueError:
+                    due = True
+            if due:
                 make_backup('auto')
         except Exception as e:
             print('Auto backup error:', e)
-        time.sleep(1800)
+        time.sleep(30)
 
 def start_backup_thread():
     threading.Thread(target=_backup_loop, daemon=True, name='auto-backup').start()
@@ -1722,6 +2039,7 @@ except Exception as _bk_err:
 def backup_list():
     extra = backup_extra_dir()
     return {'dir': BACKUPS_DIR, 'extra_dir': extra, 'keep': BACKUP_KEEP, 'files': list_backups()[:60],
+            'interval_minutes': backup_interval_minutes(), 'interval_options': list(BACKUP_INTERVALS),
             'db_size': os.path.getsize(DB) if os.path.exists(DB) else 0,
             'extra_ok': bool(extra) and os.path.isdir(extra)}
 
@@ -1735,13 +2053,228 @@ def backup_now():
 @app.post('/api/backup/config')
 def backup_config(payload: dict):
     d = clean((payload or {}).get('extra_dir', ''), 400)
+    try:
+        interval = int((payload or {}).get('interval_minutes', 1440))
+    except (TypeError, ValueError):
+        raise HTTPException(400, 'Choose a valid automatic backup interval.')
+    if interval not in BACKUP_INTERVALS:
+        raise HTTPException(400, 'Choose a valid automatic backup interval.')
     if d and not check_dir_writable(d):
         raise HTTPException(400, 'Ye folder nahi ban saka ya is mein permission nahi hai.')
     c = conn()
     c.execute("INSERT OR REPLACE INTO app_settings(key, value) VALUES('backup_extra_dir', ?)", (d,))
+    c.execute("INSERT OR REPLACE INTO app_settings(key, value) VALUES('backup_interval_minutes', ?)", (str(interval),))
     c.commit()
     c.close()
-    return {'ok': True, 'extra_dir': d}
+    return {'ok': True, 'extra_dir': d, 'interval_minutes': interval}
+
+
+_staged_imports = {}
+_staged_import_lock = threading.Lock()
+
+def _inspect_import_db(path):
+    try:
+        src = sqlite3.connect(f'file:{urllib.parse.quote(os.path.abspath(path))}?mode=ro', uri=True)
+        src.row_factory = sqlite3.Row
+        if src.execute('PRAGMA quick_check').fetchone()[0] != 'ok':
+            raise ValueError('The selected file failed SQLite integrity verification.')
+        tables = {r['name'] for r in src.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        required = {'bills', 'bill_lines', 'products', 'customers'}
+        if not required.issubset(tables):
+            raise ValueError('This file is not a compatible WT Tools database backup.')
+        counts = {name: int(src.execute(f'SELECT COUNT(*) FROM "{name}"').fetchone()[0])
+                  for name in ('bills', 'bill_lines', 'customers', 'products', 'outlets', 'sections', 'bookers') if name in tables}
+        src.close()
+        return counts
+    except (sqlite3.Error, ValueError) as e:
+        raise HTTPException(400, str(e))
+
+def _import_preview(path, counts=None):
+    source = sqlite3.connect(f'file:{urllib.parse.quote(os.path.abspath(path))}?mode=ro', uri=True)
+    source.row_factory = sqlite3.Row
+    current = conn()
+    checks = {
+        'bills': ('bill_no', 'bill_no'), 'products': ('sku', 'sku'),
+        'customers': ('name', 'name'), 'brands': ('name', 'name'),
+        'companies': ('name', 'name'),
+    }
+    counts = counts or _inspect_import_db(path)
+    collisions = {}
+    for table, (source_col, current_col) in checks.items():
+        if table not in counts and table not in {r['name'] for r in source.execute("SELECT name FROM sqlite_master WHERE type='table'")}:
+            continue
+        if table not in {r['name'] for r in current.execute("SELECT name FROM sqlite_master WHERE type='table'")}:
+            collisions[table] = 0
+            continue
+        old = [r[0] for r in source.execute(f'SELECT "{source_col}" FROM "{table}"')]
+        live = {str(r[0]).strip().casefold() for r in current.execute(f'SELECT "{current_col}" FROM "{table}"')}
+        collisions[table] = sum(1 for value in old if str(value or '').strip().casefold() in live)
+    source.close()
+    current.close()
+    return {'counts': counts, 'conflicts': collisions,
+            'policy': 'Current data wins when a bill number, product SKU, or master record name already exists. Missing records are added.'}
+
+@app.post('/api/backup/import/preview')
+async def backup_import_preview(request: Request):
+    raw = await request.body()
+    if not raw or len(raw) > 512 * 1024 * 1024:
+        raise HTTPException(400, 'Choose a database backup smaller than 512 MB.')
+    try:
+        filename = os.path.basename(urllib.parse.unquote(request.headers.get('x-filename', 'backup.db')))
+    except Exception:
+        filename = 'backup.db'
+    stage_dir = os.path.join(DATA_DIR, 'backup_imports')
+    os.makedirs(stage_dir, exist_ok=True)
+    token = secrets.token_urlsafe(24)
+    path = os.path.join(stage_dir, token + '.db')
+    with open(path, 'wb') as f:
+        f.write(raw)
+    try:
+        counts = _inspect_import_db(path)
+        summary = _import_preview(path, counts)
+    except Exception:
+        try: os.remove(path)
+        except OSError: pass
+        raise
+    with _staged_import_lock:
+        _staged_imports[token] = {'path': path, 'created': time.time(), 'filename': filename}
+    return {'token': token, 'filename': filename, **summary}
+
+@app.post('/api/backup/import/merge')
+def backup_import_merge(payload: dict):
+    token = str((payload or {}).get('token', ''))
+    with _staged_import_lock:
+        staged = _staged_imports.get(token)
+    if not staged or time.time() - staged['created'] > 1800 or not os.path.isfile(staged['path']):
+        raise HTTPException(400, 'Load the backup again; the preview has expired.')
+
+    # Always make and verify a recoverable copy before touching live records.
+    try:
+        safety = make_backup('manual')
+    except Exception as e:
+        raise HTTPException(500, f'Could not create the pre-merge safety backup: {e}')
+
+    source = sqlite3.connect(f'file:{urllib.parse.quote(os.path.abspath(staged["path"]))}?mode=ro', uri=True)
+    source.row_factory = sqlite3.Row
+    target = conn()
+    added = {}
+
+    def source_rows(table):
+        try:
+            return source.execute(f'SELECT * FROM "{table}"').fetchall()
+        except sqlite3.Error:
+            return []
+
+    def insert_row(table, row, omit=('id',)):
+        target_cols = {r['name'] for r in target.execute(f'PRAGMA table_info("{table}")')}
+        values = {k: row[k] for k in row.keys() if k not in omit and k in target_cols}
+        if not values:
+            return
+        cols = list(values)
+        target.execute(f'INSERT OR IGNORE INTO "{table}" ({",".join(chr(34)+x+chr(34) for x in cols)}) VALUES ({",".join("?" for _ in cols)})',
+                       [values[k] for k in cols])
+        return target.execute('SELECT changes()').fetchone()[0] == 1
+
+    try:
+        target.execute('BEGIN IMMEDIATE')
+        table_names = {r['name'] for r in source.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        source_columns = {table: {r['name'] for r in source.execute(f'PRAGMA table_info("{table}")')} for table in table_names}
+        added_bills = set()
+        bill_id_map = {}
+        for table, key in (('brands', 'name'), ('products', 'sku'), ('customers', 'name'), ('companies', 'name')):
+            added[table] = 0
+            if table not in table_names: continue
+            for row in source_rows(table):
+                added[table] += bool(insert_row(table, row))
+        added['bookers'] = 0
+        booker_map = {}
+        for row in source_rows('bookers'):
+            old_id = row['id']
+            booker_code = row['code'] if 'code' in row.keys() else ''
+            existing = target.execute('SELECT id FROM bookers WHERE LOWER(TRIM(name))=LOWER(TRIM(?)) AND COALESCE(code,\'\')=COALESCE(?,\'\') ORDER BY id LIMIT 1', (row['name'], booker_code)).fetchone()
+            if existing: booker_map[old_id] = existing['id']
+            else:
+                added['bookers'] += bool(insert_row('bookers', row))
+                found = target.execute('SELECT id FROM bookers WHERE LOWER(TRIM(name))=LOWER(TRIM(?)) AND COALESCE(code,\'\')=COALESCE(?,\'\') ORDER BY id DESC LIMIT 1', (row['name'], booker_code)).fetchone()
+                if found: booker_map[old_id] = found['id']
+        added['bills'] = 0
+        for row in source_rows('bills'):
+            exists = target.execute('SELECT id FROM bills WHERE bill_no=?', (row['bill_no'],)).fetchone()
+            if exists:
+                bill_id_map[row['id']] = exists['id']
+            elif insert_row('bills', row):
+                added['bills'] += 1
+                new = target.execute('SELECT id FROM bills WHERE bill_no=?', (row['bill_no'],)).fetchone()
+                if new:
+                    bill_id_map[row['id']] = new['id']
+                    added_bills.add(row['id'])
+        changed_customers = set()
+        for old_bill_id in added_bills:
+            customer_row = source.execute('SELECT customer,address FROM bills WHERE id=?', (old_bill_id,)).fetchone()
+            if customer_row and customer_row['customer']:
+                changed_customers.add((customer_row['customer'], customer_row['address'] or ''))
+        added['sections'] = 0
+        section_map = {}
+        for row in source_rows('sections'):
+            cols = source_columns.get('sections', set())
+            old_booker_id = row['booker_id'] if 'booker_id' in cols else None
+            booker_id = booker_map.get(old_booker_id) if old_booker_id else None
+            company = row['company'] if 'company' in cols else ''
+            target.execute('INSERT OR IGNORE INTO sections(name,company,booker_id) VALUES(?,?,?)', (row['name'], company, booker_id))
+            found = target.execute('SELECT id FROM sections WHERE name=? COLLATE NOCASE AND company=? COLLATE NOCASE', (row['name'], company)).fetchone()
+            if found: section_map[row['id']] = found['id']
+            if target.execute('SELECT changes()').fetchone()[0]: added['sections'] += 1
+        added['outlets'] = 0
+        for row in source_rows('outlets'):
+            old_section_id = row['section_id'] if 'section_id' in row.keys() else None
+            section_id = section_map.get(old_section_id) if old_section_id else None
+            vals = {k: row[k] for k in row.keys() if k not in ('id', 'section_id')}
+            vals['section_id'] = section_id
+            company = row['company'] if 'company' in row.keys() else ''
+            cust_code = row['cust_code'] if 'cust_code' in row.keys() else ''
+            existing = target.execute('SELECT id FROM outlets WHERE LOWER(TRIM(name))=LOWER(TRIM(?)) AND LOWER(TRIM(COALESCE(company,\'\')))=LOWER(TRIM(COALESCE(?,\'\'))) AND COALESCE(cust_code,\'\')=COALESCE(?,\'\')', (row['name'], company, cust_code)).fetchone()
+            if not existing: added['outlets'] += bool(insert_row('outlets', vals, omit=()))
+        added['bill_lines'] = 0
+        for row in source_rows('bill_lines'):
+            if row['bill_id'] not in added_bills:
+                continue
+            vals = {k: row[k] for k in row.keys() if k not in ('id', 'bill_id')}
+            vals['bill_id'] = bill_id_map[row['bill_id']]
+            added['bill_lines'] += bool(insert_row('bill_lines', vals, omit=()))
+        added['app_settings'] = 0
+        for row in source_rows('app_settings'):
+            added['app_settings'] += bool(insert_row('app_settings', row, omit=()))
+        added['sku_packs'] = 0
+        for row in source_rows('sku_packs'):
+            added['sku_packs'] += bool(insert_row('sku_packs', row, omit=()))
+        added['audit_log'] = 0
+        for row in source_rows('audit_log'):
+            vals = {k: row[k] for k in row.keys() if k != 'id'}
+            if vals.get('bill_id') in bill_id_map:
+                vals['bill_id'] = bill_id_map[vals['bill_id']]
+            added['audit_log'] += bool(insert_row('audit_log', vals, omit=()))
+        for customer_name, _address in changed_customers:
+            stats = target.execute('''SELECT COUNT(*) AS cnt, ROUND(COALESCE(SUM(grand_total),0),2) AS spent,
+                COALESCE(MAX(bill_date),'') AS last_dt FROM bills
+                WHERE LOWER(TRIM(customer))=LOWER(TRIM(?)) AND COALESCE(status,'delivered')<>'cancelled' ''',
+                (customer_name,)).fetchone()
+            updated = target.execute('UPDATE customers SET total_bills=?,total_spent=?,last_bill_date=? WHERE name=? COLLATE NOCASE',
+                                     (stats['cnt'], stats['spent'], stats['last_dt'], customer_name))
+            if not updated.rowcount and stats['cnt']:
+                target.execute('INSERT OR IGNORE INTO customers(name,total_bills,total_spent,last_bill_date) VALUES(?,?,?,?)',
+                               (customer_name, stats['cnt'], stats['spent'], stats['last_dt']))
+        target.commit()
+    except Exception as e:
+        target.rollback()
+        raise HTTPException(500, f'Merge failed; current data was rolled back. Safety backup: {safety["name"]}. Error: {e}')
+    finally:
+        source.close()
+        target.close()
+        with _staged_import_lock:
+            _staged_imports.pop(token, None)
+        try: os.remove(staged['path'])
+        except OSError: pass
+    return {'ok': True, 'added': added, 'safety_backup': safety['name'], 'policy': 'Existing bills and master records were kept when keys matched; missing data was added.'}
 
 @app.get('/api/backup/download')
 def backup_download(name: str):
@@ -1957,7 +2490,7 @@ def get_business_profile() -> dict:
         'template': d.get('invoice_template') or 'modern'
     }
 
-def build_bill_story_modern(bid: int = None, data: dict = None):
+def build_bill_story_modern(bid: int = None, data: dict = None, show_header: bool = None):
     if data is None:
         data = bill_detail(bid)
     b = data['bill']
@@ -1995,15 +2528,29 @@ def build_bill_story_modern(bid: int = None, data: dict = None):
     def qty(v):
         return f'{float(v or 0):,.2f}'.rstrip('0').rstrip('.')
 
+    if show_header is None:
+
+        show_header = get_show_invoice_header_setting()
+
     story = []
-    brand_header = Table([[Paragraph(biz['name'].upper(), company), Paragraph('PHONE  ' + biz['phone'], phone)]],
-                         colWidths=[125 * mm, 59 * mm], rowHeights=[19 * mm])
-    brand_header.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, -1), navy), ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-        ('LEFTPADDING', (0, 0), (-1, -1), 11), ('RIGHTPADDING', (0, 0), (-1, -1), 11),
-        ('TOPPADDING', (0, 0), (-1, -1), 7), ('BOTTOMPADDING', (0, 0), (-1, -1), 7)
-    ]))
-    story += [brand_header, Spacer(1, 4 * mm)]
+
+    if show_header:
+
+        brand_header = Table([[Paragraph(biz['name'].upper(), company), Paragraph('PHONE  ' + biz['phone'], phone)]],
+
+                             colWidths=[125 * mm, 59 * mm], rowHeights=[19 * mm])
+
+        brand_header.setStyle(TableStyle([
+
+            ('BACKGROUND', (0, 0), (-1, -1), navy), ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+
+            ('LEFTPADDING', (0, 0), (-1, -1), 11), ('RIGHTPADDING', (0, 0), (-1, -1), 11),
+
+            ('TOPPADDING', (0, 0), (-1, -1), 7), ('BOTTOMPADDING', (0, 0), (-1, -1), 7)
+
+        ]))
+
+        story += [brand_header, Spacer(1, 4 * mm)]
 
     title_style = ParagraphStyle('CorpTitle', parent=N, fontName='Helvetica-Bold', fontSize=13, leading=16, textColor=navy)
     cancelled_tag = ParagraphStyle('CorpCancelled', parent=invoice_tag, textColor=colors.HexColor('#B91C1C'))
@@ -2089,7 +2636,7 @@ def build_bill_story_modern(bid: int = None, data: dict = None):
     story.append(Paragraph('This is a computer-generated invoice.', foot))
     return b, story
 
-def build_bill_story_legacy(bid: int = None, data: dict = None):
+def build_bill_story_legacy(bid: int = None, data: dict = None, show_header: bool = None):
     """
     Exact 1:1 replica of MENUAL BILLER.xlsm (Invoice sheet):
     - Classical centered letterhead with divider rule
@@ -2135,25 +2682,53 @@ def build_bill_story_legacy(bid: int = None, data: dict = None):
     def qty(v):
         return f'{float(v or 0):,.2f}'.rstrip('0').rstrip('.')
 
+    if show_header is None:
+
+        show_header = get_show_invoice_header_setting()
+
     story = []
 
-    # 1. Excel Classic Letterhead
-    leg_rows = [
-        [Paragraph(biz['name'].upper(), title_style)],
-        [Paragraph(f"{biz['subtitle']} • {biz['address']}", subtitle_style)],
-        [Paragraph(f"Phone: {biz['phone']}", phone_style)]
-    ]
+
+
+    # 1. Excel Classic Letterhead (optional via Business & Printing setting)
+
+    leg_rows = []
+
+    if show_header:
+
+        leg_rows = [
+
+            [Paragraph(biz['name'].upper(), title_style)],
+
+            [Paragraph(f"{biz['subtitle']} • {biz['address']}", subtitle_style)],
+
+            [Paragraph(f"Phone: {biz['phone']}", phone_style)]
+
+        ]
+
     if b.get('status') == 'cancelled':
+
         canc_st = ParagraphStyle('LegCancelled', parent=N, fontName='Helvetica-Bold', fontSize=12, leading=15, textColor=colors.HexColor('#B91C1C'), alignment=TA_CENTER)
+
         leg_rows.append([Paragraph('*** CANCELLED INVOICE ***', canc_st)])
-    header_table = Table(leg_rows, colWidths=[184 * mm])
-    header_table.setStyle(TableStyle([
-        ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 2),
-        ('TOPPADDING', (0, 0), (-1, -1), 1),
-        ('LINEBELOW', (0, -1), (-1, -1), 1.2, black)
-    ]))
-    story += [header_table, Spacer(1, 3.5 * mm)]
+
+    if leg_rows:
+
+        header_table = Table(leg_rows, colWidths=[184 * mm])
+
+        header_table.setStyle(TableStyle([
+
+            ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 2),
+
+            ('TOPPADDING', (0, 0), (-1, -1), 1),
+
+            ('LINEBELOW', (0, -1), (-1, -1), 1.2, black)
+
+        ]))
+
+        story += [header_table, Spacer(1, 3.5 * mm)]
 
     # 2. Excel Underlined Metadata Fields (Rows 6-10 in MENUAL BILLER.xlsm)
     meta_table = Table([
@@ -2260,7 +2835,7 @@ def build_bill_story_legacy(bid: int = None, data: dict = None):
 
     return b, story
 
-def build_bill_story_hybrid(bid: int = None, data: dict = None):
+def build_bill_story_hybrid(bid: int = None, data: dict = None, show_header: bool = None):
     """
     Hybrid Executive Template:
     - Best-of-both-worlds blend of Legacy 2-Tier split Qty/Price with Modern Corporate styling
@@ -2311,30 +2886,81 @@ def build_bill_story_hybrid(bid: int = None, data: dict = None):
     def qty(v):
         return f'{float(v or 0):,.2f}'.rstrip('0').rstrip('.')
 
+    if show_header is None:
+
+        show_header = get_show_invoice_header_setting()
+
     story = []
 
-    # 1. Header Card (Modern Navy Bar with Tagline & Commercial Invoice Badge)
-    hyb_badge_html = (
-        f"<b><font color='#f87171'>CANCELLED</font></b><br/><font color='#fecaca' size='9'>{b['bill_no']}</font>"
-        if b.get('status') == 'cancelled'
-        else f"<b>COMMERCIAL INVOICE</b><br/><font color='#38bdf8' size='9'>{b['bill_no']}</font>"
-    )
-    brand_table = Table([
-        [
-            Paragraph(f"<b>{biz['name'].upper()}</b><br/><font color='#94a3b8' size='8'>{biz['subtitle']} • {biz['address']} • Phone: {biz['phone']}</font>", co_title),
-            Paragraph(hyb_badge_html, badge_style)
-        ]
-    ], colWidths=[126 * mm, 58 * mm])
-    brand_table.setStyle(TableStyle([
-        ('BACKGROUND', (0, 0), (-1, -1), navy),
-        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-        ('LEFTPADDING', (0, 0), (-1, -1), 10),
-        ('RIGHTPADDING', (0, 0), (-1, -1), 10),
-        ('TOPPADDING', (0, 0), (-1, -1), 7),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 7),
-        ('LINEBELOW', (0, 0), (-1, -1), 2, blue_accent)
-    ]))
-    story += [brand_table, Spacer(1, 3.5 * mm)]
+
+
+    # 1. Header Card (with optional company letterhead)
+
+    if show_header:
+
+        hyb_badge_html = (
+
+            f"<b><font color='#f87171'>CANCELLED</font></b><br/><font color='#fecaca' size='9'>{b['bill_no']}</font>"
+
+            if b.get('status') == 'cancelled'
+
+            else f"<b>COMMERCIAL INVOICE</b><br/><font color='#38bdf8' size='9'>{b['bill_no']}</font>"
+
+        )
+
+        brand_table = Table([
+
+            [
+
+                Paragraph(f"<b>{biz['name'].upper()}</b><br/><font color='#94a3b8' size='8'>{biz['subtitle']} • {biz['address']} • Phone: {biz['phone']}</font>", co_title),
+
+                Paragraph(hyb_badge_html, badge_style)
+
+            ]
+
+        ], colWidths=[126 * mm, 58 * mm])
+
+        brand_table.setStyle(TableStyle([
+
+            ('BACKGROUND', (0, 0), (-1, -1), navy),
+
+            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+
+            ('LEFTPADDING', (0, 0), (-1, -1), 10),
+
+            ('RIGHTPADDING', (0, 0), (-1, -1), 10),
+
+            ('TOPPADDING', (0, 0), (-1, -1), 7),
+
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 7),
+
+            ('LINEBELOW', (0, 0), (-1, -1), 2, blue_accent)
+
+        ]))
+
+        story += [brand_table, Spacer(1, 3.5 * mm)]
+
+    else:
+
+        plain_title_st = ParagraphStyle('HybPlainTitle', parent=N, fontName='Helvetica-Bold', fontSize=12, leading=15, textColor=navy)
+
+        plain_bill_st = ParagraphStyle('HybPlainBill', parent=N, fontName='Helvetica-Bold', fontSize=10.5, leading=14, textColor=colors.HexColor('#B91C1C') if b.get('status') == 'cancelled' else blue_accent, alignment=TA_RIGHT)
+
+        left_txt = "<font color='#B91C1C'>CANCELLED INVOICE</font>" if b.get('status') == 'cancelled' else "COMMERCIAL INVOICE"
+
+        plain_bar = Table([[Paragraph(left_txt, plain_title_st), Paragraph(escape(str(b['bill_no'])), plain_bill_st)]], colWidths=[126 * mm, 58 * mm])
+
+        plain_bar.setStyle(TableStyle([
+
+            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+
+            ('LINEBELOW', (0, 0), (-1, -1), 1.2, blue_accent),
+
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
+
+        ]))
+
+        story += [plain_bar, Spacer(1, 3.5 * mm)]
 
     # 2. Modern Metadata Grid
     meta_table = Table([
@@ -2453,16 +3079,29 @@ def build_bill_story_hybrid(bid: int = None, data: dict = None):
 
     return b, story
 
-def build_bill_story(bid: int = None, template_override: str = None, data: dict = None, roll_mm: float = None, show_urdu: bool = None):
+def build_bill_story(bid: int = None, template_override: str = None, data: dict = None, roll_mm: float = None, show_urdu: bool = None, show_header: bool = None):
+
+    if show_header is None:
+
+        show_header = get_show_invoice_header_setting()
+
     template = template_override or get_saved_invoice_template()
+
     if template == 'legacy':
-        return build_bill_story_legacy(bid, data=data)
+
+        return build_bill_story_legacy(bid, data=data, show_header=show_header)
+
     elif template == 'hybrid':
-        return build_bill_story_hybrid(bid, data=data)
+
+        return build_bill_story_hybrid(bid, data=data, show_header=show_header)
+
     elif template == 'thermal':
-        return build_bill_story_thermal(bid, data=data, show_urdu=show_urdu, roll_mm=roll_mm)
+
+        return build_bill_story_thermal(bid, data=data, show_urdu=show_urdu, roll_mm=roll_mm, show_header=show_header)
+
     else:
-        return build_bill_story_modern(bid, data=data)
+
+        return build_bill_story_modern(bid, data=data, show_header=show_header)
 
 def get_or_generate_bill_pdf(bid: int, template_override: str = None) -> str:
     c = conn()
@@ -2493,9 +3132,16 @@ def get_or_generate_bill_pdf(bid: int, template_override: str = None) -> str:
         return alt_path
 
 @app.get('/api/settings/invoice-template-preview')
-def preview_invoice_template(template: str = 'modern', show_urdu: bool = None, roll_mm: float = None, top_margin_mm: float = None):
+
+def preview_invoice_template(template: str = 'modern', show_urdu: bool = None, show_header: bool = None, roll_mm: float = None, top_margin_mm: float = None):
+
     if show_urdu is None:
+
         show_urdu = get_show_urdu_setting()
+
+    if show_header is None:
+
+        show_header = get_show_invoice_header_setting()
     sample_data = {
         'bill': {
             'id': 0,
@@ -2518,7 +3164,7 @@ def preview_invoice_template(template: str = 'modern', show_urdu: bool = None, r
             {'sr_no': 5, 'brand': 'LUX', 'sku': 'BEAUTY SOAP 140g x 3', 'carton_price': 2540.0, 'unit_price': 127.0, 'ctn_qty': 1, 'unit_qty': 0, 'amount': 2540.0}
         ]
     }
-    b, story = build_bill_story(template_override=template, data=sample_data, roll_mm=roll_mm, show_urdu=show_urdu)
+    b, story = build_bill_story(template_override=template, data=sample_data, roll_mm=roll_mm, show_urdu=show_urdu, show_header=show_header)
     pdf_bytes = make_pdf([story], f"Sample_Invoice_{template.title()}", template=template, roll_mm=roll_mm, top_margin_mm=top_margin_mm)
     roll_tag = f"_{int(round(roll_mm))}mm" if (template == 'thermal' and roll_mm is not None) else ""
     preview_file = os.path.join(EXPORTS_DIR, f"Sample_Invoice_{template.title()}{roll_tag}.pdf")
@@ -2814,6 +3460,14 @@ def get_app_settings():
     return {
         'app_version': APP_VERSION,
         'business': settings_dict,
+        'appearance': {
+            'theme': settings_dict.get('ui_theme', 'light'),
+            'accent': settings_dict.get('ui_accent', 'blue'),
+            'density': settings_dict.get('ui_density', 'comfortable'),
+            'text_size': settings_dict.get('ui_text_size', 'normal'),
+            'navigation_layout': settings_dict.get('ui_navigation_layout', 'flat'),
+            'layout_preset': settings_dict.get('ui_layout_preset') or ('compact' if settings_dict.get('ui_density') == 'compact' else ('big' if settings_dict.get('ui_text_size') == 'large' else 'standard')),
+        },
         'recovery': rec_cfg,
         'db_path': DB,
         'db_size_mb': db_size_mb,
@@ -2821,6 +3475,10 @@ def get_app_settings():
         'customers_count': cust_count,
         'outlets_count': outlets_count,
         'show_urdu': show_urdu,
+        'show_app_header': str(settings_dict.get('show_app_header', 'true')).strip().lower() in ('true', '1', 'yes', 'on'),
+
+        'show_invoice_header': str(settings_dict.get('show_invoice_header', 'true')).strip().lower() in ('true', '1', 'yes', 'on'),
+        'section_as_address_fallback': str(settings_dict.get('section_as_address_fallback', 'true')).strip().lower() in ('true', '1', 'yes', 'on'),
         'thermal_roll_width_mm': roll_mm,
         'thermal_top_margin_mm': top_mm,
         'storage_dir': DOCS_DIR
@@ -2832,6 +3490,26 @@ def save_app_settings(payload: dict):
     business = dict(payload.get('business', {}) or {})
     recovery = dict(payload.get('recovery', {}) or {})
     retention = dict(payload.get('retention', {}) or {})
+    appearance = payload.get('appearance', {}) or {}
+    if not isinstance(appearance, dict):
+        raise HTTPException(400, 'Appearance settings must be an object.')
+    appearance_options = {
+        'theme': ('ui_theme', {'system', 'light', 'dark'}),
+        'accent': ('ui_accent', {'blue', 'green', 'purple', 'amber'}),
+        'density': ('ui_density', {'comfortable', 'compact'}),
+        'text_size': ('ui_text_size', {'normal', 'large'}),
+        'navigation_layout': ('ui_navigation_layout', {'flat', 'tree'}),
+        'layout_preset': ('ui_layout_preset', {'standard', 'big', 'compact', 'focus'}),
+    }
+    appearance_to_save = {}
+    for key, value in appearance.items():
+        if key not in appearance_options:
+            continue
+        db_key, allowed = appearance_options[key]
+        value = str(value).strip().lower()
+        if value not in allowed:
+            raise HTTPException(400, f'Invalid appearance option: {key}.')
+        appearance_to_save[db_key] = value
     # Also accept top-level thermal keys cleanly
     for tk in ('thermal_roll_width_mm', 'thermal_top_margin_mm'):
         if tk in payload and tk not in business:
@@ -2845,6 +3523,8 @@ def save_app_settings(payload: dict):
     c = conn()
     for k, v in {**business, **retention}.items():
         c.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)", (k, str(v)))
+    for k, v in appearance_to_save.items():
+        c.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)", (k, v))
     c.commit()
     c.close()
     if recovery:
@@ -4044,9 +4724,45 @@ def get_show_urdu_setting(c=None) -> bool:
         if should_close:
             c.close()
 
-def build_bill_story_thermal(bid: int = None, data: dict = None, show_urdu: bool = None, roll_mm: float = None):
+def get_show_invoice_header_setting(c=None) -> bool:
+
+    should_close = False
+
+    if not c:
+
+        c = conn()
+
+        should_close = True
+
+    try:
+
+        row = c.execute("SELECT value FROM app_settings WHERE key='show_invoice_header'").fetchone()
+
+        val = row['value'].strip().lower() if (row and row['value'] is not None) else 'true'
+
+        return val in ('true', '1', 'yes', 'on')
+
+    except Exception:
+
+        return True
+
+    finally:
+
+        if should_close:
+
+            c.close()
+
+
+
+def build_bill_story_thermal(bid: int = None, data: dict = None, show_urdu: bool = None, roll_mm: float = None, show_header: bool = None):
+
     if show_urdu is None:
+
         show_urdu = get_show_urdu_setting()
+
+    if show_header is None:
+
+        show_header = get_show_invoice_header_setting()
     if data is None:
         data = bill_detail(bid)
     b = data['bill']
@@ -4106,18 +4822,34 @@ def build_bill_story_thermal(bid: int = None, data: dict = None, show_urdu: bool
         return dt
 
     story = []
+
     # Top header starts flush at top (spaceBefore=0)
-    story.append(Paragraph(f"<b>{escape(biz['name'].upper())}</b>", title_style))
-    if biz.get('subtitle') or biz.get('address'):
-        addr_line = " · ".join(filter(None, [biz.get('subtitle'), biz.get('address')]))
-        story.append(Paragraph(escape(addr_line), sub_style))
-    if biz.get('phone'):
-        story.append(Paragraph(f"Phone: {escape(biz['phone'])}", sub_style))
+
+    if show_header:
+
+        story.append(Paragraph(f"<b>{escape(biz['name'].upper())}</b>", title_style))
+
+        if biz.get('subtitle') or biz.get('address'):
+
+            addr_line = " · ".join(filter(None, [biz.get('subtitle'), biz.get('address')]))
+
+            story.append(Paragraph(escape(addr_line), sub_style))
+
+        if biz.get('phone'):
+
+            story.append(Paragraph(f"Phone: {escape(biz['phone'])}", sub_style))
+
     if b.get('status') == 'cancelled':
+
         story.append(Paragraph("*** CANCELLED ***", canc_style))
-    story.append(Spacer(1, 3))
-    story.append(make_divider())
-    story.append(Spacer(1, 3))
+
+    if show_header or b.get('status') == 'cancelled':
+
+        story.append(Spacer(1, 3))
+
+        story.append(make_divider())
+
+        story.append(Spacer(1, 3))
 
     # Metadata (Clean English Labels, proportional 52% / 48%)
     meta_data = [

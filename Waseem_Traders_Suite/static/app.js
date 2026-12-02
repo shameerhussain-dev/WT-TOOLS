@@ -1,5 +1,6 @@
 const $ = id => document.getElementById(id);
 let products = [], brands = [], customerSuggestionsList = [], distCompanies = [], distSections = [], distBookers = [];
+let invoiceProductSearchState = null;
 const money = n => Number(n || 0).toLocaleString('en-PK', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 async function api(url, opts) {
@@ -26,11 +27,456 @@ function esc(s) {
     return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+const SETTINGS_SECTIONS = {
+    business: { title: 'Business & Printing', description: 'Business identity, invoice appearance, and print options.' },
+    appearance: { title: 'Appearance', description: 'Choose a theme, accent color, spacing, text size, and navigation style.' },
+    backup: { title: 'Backups & Restore', description: 'Set the backup schedule, review snapshots, and carefully merge a backup.' },
+    storage: { title: 'Storage & Folders', description: 'Manage the data location, check database health, and open working folders.' },
+    cleanup: { title: 'Cleanup & Retention', description: 'Choose how long invoice history is kept and run a manual cleanup.' },
+    advanced: { title: 'Advanced', description: 'Address fallback behavior and local desktop engine diagnostics.' }
+};
+
+const DEFAULT_APPEARANCE = { theme: 'light', accent: 'blue', navigation_layout: 'flat', layout_preset: 'standard' };
+
+let currentAppAppearance = { ...DEFAULT_APPEARANCE };
+
+
+
+function normalizeAppearanceSettings(settings = {}) {
+
+    const raw = settings || {};
+
+    let preset = raw.layout_preset;
+
+    if (!preset) {
+
+        if (raw.density === 'compact') preset = 'compact';
+
+        else if (raw.text_size === 'large') preset = 'big';
+
+        else preset = DEFAULT_APPEARANCE.layout_preset;
+
+    }
+
+    if (!['standard', 'big', 'compact', 'focus'].includes(preset)) preset = DEFAULT_APPEARANCE.layout_preset;
+
+    return {
+
+        theme: raw.theme || DEFAULT_APPEARANCE.theme,
+
+        accent: raw.accent || DEFAULT_APPEARANCE.accent,
+
+        navigation_layout: raw.navigation_layout || DEFAULT_APPEARANCE.navigation_layout,
+
+        layout_preset: preset
+
+    };
+
+}
+let useSectionAsAddressFallback = true;
+let addressAutoFromSection = false;
+let outletEditContext = null;
+try {
+    const cachedFallback = localStorage.getItem('wtSectionAsAddrFallback');
+    if (cachedFallback !== null) useSectionAsAddressFallback = cachedFallback !== 'false';
+} catch (_) { }
+
+function readAppearanceControls() {
+
+    const activePreset = document.querySelector('#layoutPresetGrid .layout-preset-card.active')?.dataset.layoutPreset;
+
+    return {
+
+        theme: $('appearanceTheme')?.value || DEFAULT_APPEARANCE.theme,
+
+        accent: $('appearanceAccent')?.value || DEFAULT_APPEARANCE.accent,
+
+        navigation_layout: $('appearanceNavigation')?.value || DEFAULT_APPEARANCE.navigation_layout,
+
+        layout_preset: activePreset || currentAppAppearance.layout_preset || DEFAULT_APPEARANCE.layout_preset
+
+    };
+
+}
+
+
+
+function syncLayoutPresetCards(preset) {
+
+    const target = ['standard', 'big', 'compact', 'focus'].includes(preset) ? preset : DEFAULT_APPEARANCE.layout_preset;
+
+    document.querySelectorAll('#layoutPresetGrid .layout-preset-card').forEach(card => {
+
+        const active = card.dataset.layoutPreset === target;
+
+        card.classList.toggle('active', active);
+
+        card.setAttribute('aria-checked', String(active));
+
+    });
+
+}
+
+
+
+function syncAppearanceControls(settings = {}) {
+
+    const merged = normalizeAppearanceSettings(settings);
+
+    currentAppAppearance = merged;
+
+    if ($('appearanceTheme')) $('appearanceTheme').value = merged.theme;
+
+    if ($('appearanceAccent')) $('appearanceAccent').value = merged.accent;
+
+    if ($('appearanceNavigation')) $('appearanceNavigation').value = merged.navigation_layout;
+
+    syncLayoutPresetCards(merged.layout_preset);
+
+    return merged;
+
+}
+
+function syncTreeLeafActiveStates(tabId) {
+
+    const activeTab = tabId || document.body?.dataset.activeTab || 'dashboard';
+
+    const activeDistSub = document.querySelector('#distribution .sub-nav-btn.active')?.dataset.subtab || 'subOutlets';
+
+    const activeProdSub = document.querySelector('#products .sub-nav-btn.active')?.dataset.prodSub || 'subProductCatalog';
+
+    const activeReportSub = document.querySelector('#reports .sub-nav-btn.active')?.dataset.reportSub || 'subSalesAnalysis';
+
+    const activeSettingsView = document.querySelector('#settings .settings-nav-btn.active')?.dataset.settingsView || 'business';
+
+
+
+    document.querySelectorAll('#primaryNav .nav-tree-leaf').forEach(leaf => {
+
+        const leafTab = leaf.dataset.tab;
+
+        let match = false;
+
+        if (leafTab === activeTab) {
+
+            if (leaf.dataset.subTarget) match = leaf.dataset.subTarget === activeDistSub;
+
+            else if (leaf.dataset.prodTarget) match = leaf.dataset.prodTarget === activeProdSub;
+
+            else if (leaf.dataset.reportTarget) match = leaf.dataset.reportTarget === activeReportSub;
+
+            else if (leaf.dataset.settingsTarget) match = leaf.dataset.settingsTarget === activeSettingsView;
+
+        }
+
+        leaf.classList.toggle('active', match);
+
+    });
+
+}
+
+
+
+function setExpandedTreeGroup(targetGroup, expand) {
+
+    document.querySelectorAll('#primaryNav .nav-tree-group').forEach(group => {
+
+        const shouldOpen = Boolean(expand && group === targetGroup);
+
+        group.classList.toggle('expanded', shouldOpen);
+
+        const toggle = group.querySelector('.nav-tree-toggle');
+
+        if (toggle) toggle.setAttribute('aria-expanded', String(shouldOpen));
+
+    });
+
+}
+
+
+
+function updateActiveTreeGroup(tabId) {
+
+    let matchedGroup = null;
+
+    document.querySelectorAll('#primaryNav .nav-tree-group').forEach(group => {
+
+        const active = !!group.querySelector(`.nav[data-tab="${tabId}"], .nav-tree-leaf[data-tab="${tabId}"]`);
+
+        group.classList.toggle('has-active', active);
+
+        if (active) matchedGroup = group;
+
+    });
+
+    setExpandedTreeGroup(matchedGroup, Boolean(matchedGroup));
+
+    syncTreeLeafActiveStates(tabId);
+
+}
+
+function applyAppearance(settings, persist = false) {
+
+    const next = normalizeAppearanceSettings(settings);
+
+    currentAppAppearance = next;
+
+    if (document.body) {
+
+        document.body.dataset.theme = next.theme;
+
+        document.body.dataset.accent = next.accent;
+
+        document.body.dataset.layoutPreset = next.layout_preset;
+
+        delete document.body.dataset.density;
+
+        delete document.body.dataset.textSize;
+
+    }
+    const primaryNav = $('primaryNav');
+    if (primaryNav) {
+        primaryNav.classList.toggle('tree-layout', next.navigation_layout === 'tree');
+        if (next.navigation_layout === 'tree') {
+            const activeTab = document.querySelector('.nav.active[data-tab]')?.dataset.tab;
+            if (activeTab) updateActiveTreeGroup(activeTab);
+        }
+    }
+    if (persist) {
+        try { localStorage.setItem('wtAppearanceV2', JSON.stringify(next)); } catch (_) { }
+    }
+    return next;
+}
+
+function applyAppHeaderVisibility(showHeader, persist = false) {
+
+    const show = showHeader !== false;
+
+    if (document.body) document.body.classList.toggle('hide-app-header', !show);
+
+    if ($('setShowAppHeader')) $('setShowAppHeader').checked = show;
+
+    if (persist) {
+
+        try { localStorage.setItem('wtShowAppHeader', String(show)); } catch (_) { }
+
+    }
+
+}
+
+
+
+try {
+
+    const cachedAppearance = JSON.parse(localStorage.getItem('wtAppearanceV2') || 'null');
+
+    if (cachedAppearance && typeof cachedAppearance === 'object') applyAppearance(cachedAppearance);
+
+    const cachedHeader = localStorage.getItem('wtShowAppHeader');
+
+    if (cachedHeader !== null) applyAppHeaderVisibility(cachedHeader !== 'false', false);
+
+} catch (_) { }
+
+
+
+(async () => {
+
+    try {
+
+        const settings = await api('/api/settings');
+
+        if (settings && settings.appearance) applyAppearance(settings.appearance, true);
+
+        if (settings) {
+
+            const fb = settings.section_as_address_fallback !== false && !(settings.business && settings.business.section_as_address_fallback === 'false');
+
+            useSectionAsAddressFallback = fb;
+
+            try { localStorage.setItem('wtSectionAsAddrFallback', String(fb)); } catch (_) { }
+
+            if ($('setSectionAsAddressFallback')) $('setSectionAsAddressFallback').checked = fb;
+
+            const showHdr = settings.show_app_header !== false && !(settings.business && settings.business.show_app_header === 'false');
+
+            applyAppHeaderVisibility(showHdr, true);
+
+            if ($('advAppVersion') && settings.app_version) $('advAppVersion').textContent = 'v' + settings.app_version;
+
+        }
+
+    } catch (e) { console.warn('Could not load saved appearance preferences:', e); }
+
+})();
+
+document.querySelectorAll('.nav-tree-toggle').forEach(toggle => {
+
+    toggle.onclick = () => {
+
+        const group = toggle.closest('.nav-tree-group');
+
+        if (!group) return;
+
+        if (group.classList.contains('expanded')) {
+
+            setExpandedTreeGroup(group, false);
+
+            return;
+
+        }
+
+        setExpandedTreeGroup(group, true);
+
+        const activeChild = group.querySelector('.nav.active[data-tab], .nav-tree-leaf.active[data-tab]');
+
+        const targetTab = activeChild?.dataset.tab || group.dataset.defaultTab;
+
+        if (targetTab) showTab(targetTab);
+
+    };
+
+});
+
+
+
+document.querySelectorAll('#primaryNav .nav-tree-leaf').forEach(leaf => {
+
+    leaf.onclick = () => {
+
+        const tab = leaf.dataset.tab;
+
+        if (!tab) return;
+
+        const alreadyOnTab = Boolean($(tab)?.classList.contains('show'));
+
+        if (leaf.dataset.settingsTarget) {
+
+            if (!alreadyOnTab) showTab('settings');
+
+            setSettingsSection(leaf.dataset.settingsTarget);
+
+            syncTreeLeafActiveStates('settings');
+
+            return;
+
+        }
+
+        let subBtn = null;
+
+        if (leaf.dataset.subTarget) subBtn = document.querySelector(`#distribution .sub-nav-btn[data-subtab="${leaf.dataset.subTarget}"]`);
+
+        else if (leaf.dataset.prodTarget) subBtn = document.querySelector(`#products .sub-nav-btn[data-prod-sub="${leaf.dataset.prodTarget}"]`);
+
+        else if (leaf.dataset.reportTarget) subBtn = document.querySelector(`#reports .sub-nav-btn[data-report-sub="${leaf.dataset.reportTarget}"]`);
+
+        if (subBtn) {
+
+            const needsSubSwitch = !subBtn.classList.contains('active');
+
+            if (!alreadyOnTab) showTab(tab);
+
+            if (needsSubSwitch) subBtn.click();
+
+            else syncTreeLeafActiveStates(tab);
+
+        } else {
+
+            showTab(tab);
+
+        }
+
+    };
+
+});
+
+['appearanceTheme', 'appearanceAccent', 'appearanceNavigation'].forEach(id => {
+
+    if ($(id)) $(id).onchange = () => applyAppearance(readAppearanceControls());
+
+});
+
+
+
+document.querySelectorAll('#layoutPresetGrid .layout-preset-card').forEach(card => {
+
+    card.onclick = () => {
+
+        syncLayoutPresetCards(card.dataset.layoutPreset);
+
+        applyAppearance(readAppearanceControls());
+
+    };
+
+});
+
+
+
+async function saveAppearance(settings, message = 'Appearance settings saved.') {
+
+    const normalized = normalizeAppearanceSettings(settings);
+    try {
+        await api('/api/settings', { method: 'POST', body: JSON.stringify({ appearance: normalized }) });
+        applyAppearance(normalized, true);
+        syncAppearanceControls(normalized);
+        toast(message);
+    } catch (e) { toast('Could not save appearance: ' + e.message); }
+}
+
+if ($('btnSaveAppearance')) $('btnSaveAppearance').onclick = () => saveAppearance(readAppearanceControls());
+if ($('btnResetAppearance')) $('btnResetAppearance').onclick = () => saveAppearance(DEFAULT_APPEARANCE, 'Appearance reset to defaults.');
+
+function setSettingsSection(section) {
+    if (!SETTINGS_SECTIONS[section]) section = 'business';
+    document.querySelectorAll('[data-settings-view]').forEach(button => {
+        const active = button.dataset.settingsView === section;
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-selected', String(active));
+        button.tabIndex = active ? 0 : -1;
+    });
+    document.querySelectorAll('[data-settings-panel]').forEach(panel => {
+        panel.classList.toggle('active', panel.dataset.settingsPanel === section);
+    });
+    const meta = SETTINGS_SECTIONS[section];
+
+    if ($('settingsSectionTitle')) $('settingsSectionTitle').textContent = meta.title;
+
+    if ($('settingsSectionDescription')) $('settingsSectionDescription').textContent = meta.description;
+
+    if (typeof syncTreeLeafActiveStates === 'function') syncTreeLeafActiveStates();
+
+}
+
+document.querySelectorAll('[data-settings-view]').forEach(button => {
+    button.onclick = () => setSettingsSection(button.dataset.settingsView);
+    button.onkeydown = event => {
+        if (!['ArrowRight', 'ArrowLeft'].includes(event.key)) return;
+        event.preventDefault();
+        const buttons = Array.from(document.querySelectorAll('[data-settings-view]'));
+        const current = buttons.indexOf(button);
+        const step = event.key === 'ArrowRight' ? 1 : -1;
+        const next = buttons[(current + step + buttons.length) % buttons.length];
+        setSettingsSection(next.dataset.settingsView);
+        next.focus();
+    };
+});
+setSettingsSection('business');
+
 function showTab(t) {
+
     document.querySelectorAll('.tab').forEach(x => x.classList.remove('show'));
+
     let target = $(t);
+
     if (target) target.classList.add('show');
+
+    if (document.body) document.body.dataset.activeTab = t;
+
+    if (t !== 'invoice' && typeof setLiveDrawerOpen === 'function') setLiveDrawerOpen(false);
+
     document.querySelectorAll('.nav').forEach(x => x.classList.toggle('active', x.dataset.tab === t));
+
+    if (currentAppAppearance.navigation_layout === 'tree') updateActiveTreeGroup(t);
 
     let titles = {
         dashboard: 'Business Dashboard',
@@ -56,26 +502,31 @@ function showTab(t) {
         if ($('subAuditLog') && $('subAuditLog').classList.contains('show') && typeof auLoad === 'function') auLoad();
     }
     if (t === 'products') {
-        loadProducts();
-        if (typeof loadDelBrands === 'function') loadDelBrands();
+        if ($('subPackSizes') && $('subPackSizes').classList.contains('show') && typeof pkLoad === 'function') pkLoad();
+        else {
+            loadProducts();
+            if (typeof loadDelBrands === 'function') loadDelBrands();
+            if (typeof psLoadBrands === 'function') psLoadBrands();
+        }
     }
     if (t === 'reports') {
         loadBillFilterOptions();
         if ($('subTonnageReport') && $('subTonnageReport').classList.contains('show') && typeof tnLoad === 'function') tnLoad();
-        else if ($('subPackSizes') && $('subPackSizes').classList.contains('show') && typeof pkLoad === 'function') pkLoad();
-        else if ($('subPriceStructure') && $('subPriceStructure').classList.contains('show') && typeof psLoadBrands === 'function') psLoadBrands();
         else { loadSummary(); loadCustomerReport(); }
     }
     if (t === 'recovery') loadRecoveryTab();
-    if (t === 'autopilot') {
-        let apf = $('apFrame');
-        if (apf && !apf.getAttribute('src')) apf.setAttribute('src', apf.dataset.src || '/autopilot');
-    }
+    if (t === 'autopilot' && typeof apOnTabEnter === 'function') apOnTabEnter();
     if (t === 'settings') {
         loadSettings();
         if (typeof bkLoad === 'function') bkLoad();
     }
 }
+
+window.openReportsTonnageTab = function() {
+    showTab('reports');
+    let btn = document.querySelector('#reports .sub-nav-btn[data-report-sub="subTonnageReport"]');
+    if (btn) btn.click();
+};
 
 document.querySelectorAll('.nav').forEach(b => b.onclick = () => showTab(b.dataset.tab));
 if ($('billDate')) $('billDate').value = new Date().toISOString().slice(0, 10);
@@ -83,6 +534,7 @@ if ($('billDate')) $('billDate').value = new Date().toISOString().slice(0, 10);
 function closeModal(id) {
     let el = $(id);
     if (el) el.classList.remove('open');
+    if (id === 'outletEditModal') outletEditContext = null;
 }
 
 // =============================================================================
@@ -577,14 +1029,29 @@ function initCustomerProgressiveSearch() {
         sel.value = val || '';
     }
 
+    function applyInvoiceAddressWithFallback(rawAddr, rawSec) {
+        const addr = String(rawAddr || '').trim();
+        const sec = String(rawSec || '').trim();
+        if (addr) {
+            $('address').value = addr;
+            addressAutoFromSection = false;
+        } else if (useSectionAsAddressFallback && sec) {
+            $('address').value = sec;
+            addressAutoFromSection = true;
+        } else {
+            $('address').value = '';
+            addressAutoFromSection = false;
+        }
+    }
+    window.applyInvoiceAddressWithFallback = applyInvoiceAddressWithFallback;
+
     function selectCustomer(cust) {
         if (!cust) return;
         input.value = cust.name;
         selectedOutletId = (cust.id && cust.cust_code !== undefined) ? (+cust.id || 0) : 0;
-        if ($('custRename')) $('custRename').style.display = selectedOutletId > 0 ? 'inline-block' : 'none';
-        if (cust.address) $('address').value = cust.address;
         if ($('invCustCode')) $('invCustCode').value = cust.cust_code || cust.code || '';
         if ($('invSection')) $('invSection').value = cust.section || '';
+        applyInvoiceAddressWithFallback(cust.address, cust.section);
         let bk = cust.booker || cust.order_booker || '';
         if ($('invBooker') && bk) ensureSelectVal($('invBooker'), bk);
         if ($('invCompany') && cust.company) ensureSelectVal($('invCompany'), cust.company);
@@ -596,7 +1063,6 @@ function initCustomerProgressiveSearch() {
     let custSearchDebounce = null;
     input.addEventListener('input', () => {
         selectedOutletId = 0;
-        if ($('custRename')) $('custRename').style.display = 'none';
         let q = input.value.trim();
         if (!q) {
             dropdown.style.display = 'none';
@@ -696,12 +1162,182 @@ function setInvoiceSelectValue(sel, value) {
     sel.value = value || '';
 }
 
+function getInvoiceProductSearchState() {
+    if (invoiceProductSearchState) return invoiceProductSearchState;
+    const dropdown = document.createElement('div');
+    dropdown.id = 'invoiceProductSearchDropdown';
+    dropdown.className = 'invoice-product-dropdown';
+    dropdown.setAttribute('role', 'listbox');
+    dropdown.hidden = true;
+    document.body.appendChild(dropdown);
+    invoiceProductSearchState = { dropdown, input: null, row: null, mode: '', matches: [], activeIndex: -1 };
+
+    const close = () => {
+        const state = invoiceProductSearchState;
+        if (!state) return;
+        if (state.input) state.input.setAttribute('aria-expanded', 'false');
+        state.dropdown.hidden = true;
+        state.input = null;
+        state.row = null;
+        state.mode = '';
+        state.matches = [];
+        state.activeIndex = -1;
+    };
+    invoiceProductSearchState.close = close;
+    document.addEventListener('pointerdown', event => {
+        const state = invoiceProductSearchState;
+        if (state && !state.dropdown.contains(event.target) && event.target !== state.input) close();
+    });
+    document.addEventListener('focusin', event => {
+        const state = invoiceProductSearchState;
+        if (state && event.target !== state.input && !state.dropdown.contains(event.target)) close();
+    });
+    window.addEventListener('resize', () => {
+        const state = invoiceProductSearchState;
+        if (state && state.input && !state.dropdown.hidden) positionInvoiceProductDropdown(state);
+    });
+    window.addEventListener('scroll', () => {
+        const state = invoiceProductSearchState;
+        if (state && state.input && !state.dropdown.hidden) positionInvoiceProductDropdown(state);
+    }, true);
+    dropdown.addEventListener('mousedown', event => {
+        const option = event.target.closest('[data-product-index]');
+        if (!option) return;
+        event.preventDefault();
+        const state = invoiceProductSearchState;
+        const match = state && state.matches[Number(option.dataset.productIndex)];
+        if (match) {
+            if (state.mode === 'brand') selectInvoiceBrand(state.row, match);
+            else selectInvoiceProduct(state.row, match);
+        }
+    });
+    return invoiceProductSearchState;
+}
+
+function positionInvoiceProductDropdown(state) {
+    if (!state.input || !state.input.isConnected) return state.close();
+    let rect = state.input.getBoundingClientRect();
+    const mainEl = document.querySelector('main');
+    let spaceBelow = window.innerHeight - rect.bottom - 14;
+    if (spaceBelow < 180 && mainEl && !state.adjustingScroll) {
+        state.adjustingScroll = true;
+        mainEl.scrollTop += Math.max(0, 210 - spaceBelow);
+        rect = state.input.getBoundingClientRect();
+        spaceBelow = window.innerHeight - rect.bottom - 14;
+        state.adjustingScroll = false;
+    }
+    const preferredWidth = state.mode === 'sku' ? Math.max(rect.width, 480) : Math.max(rect.width, 360);
+    const width = Math.min(preferredWidth, window.innerWidth - 24);
+    const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
+    const maxHeight = Math.max(140, Math.min(340, spaceBelow));
+    state.dropdown.style.maxHeight = `${maxHeight}px`;
+    state.dropdown.style.left = `${left}px`;
+    state.dropdown.style.top = `${rect.bottom + 4}px`;
+    state.dropdown.style.width = `${width}px`;
+}
+
+function updateInvoiceProductActiveOption(state) {
+    state.dropdown.querySelectorAll('.invoice-product-option').forEach((option, index) => {
+        const active = index === state.activeIndex;
+        option.classList.toggle('active', active);
+        option.setAttribute('aria-selected', active ? 'true' : 'false');
+        if (active) option.scrollIntoView({ block: 'nearest' });
+    });
+}
+
+function selectInvoiceProduct(row, product) {
+    if (!row || !row.isConnected || !product) return;
+    row.querySelector('.brand').value = product.brand || '';
+    row.querySelector('.brand').title = product.brand || '';
+    row.querySelector('.sku').value = product.sku || '';
+    row.querySelector('.sku').title = product.sku || '';
+    row.dataset.pid = product.id;
+    row.dataset.brand = product.brand || '';
+    row.dataset.sku = product.sku || '';
+    const state = invoiceProductSearchState;
+    if (state) state.close();
+    const ctnQty = row.querySelector('.cq'), unitQty = row.querySelector('.uq');
+    row.querySelector('.cp').value = +ctnQty.value > 0 ? product.carton_price : '';
+    row.querySelector('.up').value = +unitQty.value > 0 ? product.unit_price : '';
+    recalc();
+    row.querySelector('.cq').focus();
+}
+
+function selectInvoiceBrand(row, brandName) {
+    if (!row || !row.isConnected || !brandName) return;
+    const oldProduct = Boolean(row.dataset.pid);
+    row.querySelector('.brand').value = brandName;
+    row.querySelector('.brand').title = brandName;
+    row.dataset.brand = brandName;
+    delete row.dataset.pid;
+    const sku = row.querySelector('.sku').value.trim().toLocaleLowerCase();
+    const product = sku ? products.find(p => String(p.sku || '').toLocaleLowerCase() === sku && String(p.brand || '').toLocaleLowerCase() === brandName.toLocaleLowerCase()) : null;
+    if (product) {
+        row.dataset.pid = product.id;
+        row.dataset.sku = product.sku;
+        row.querySelector('.cp').value = +row.querySelector('.cq').value > 0 ? product.carton_price : '';
+        row.querySelector('.up').value = +row.querySelector('.uq').value > 0 ? product.unit_price : '';
+    } else if (oldProduct) {
+        row.querySelector('.cp').value = '';
+        row.querySelector('.up').value = '';
+    }
+    const state = invoiceProductSearchState;
+    if (state) state.close();
+    recalc();
+    row.querySelector('.sku').focus();
+}
+
+function showInvoiceProductSuggestions(row, input) {
+    const state = getInvoiceProductSearchState();
+    const query = input.value.trim().toLocaleLowerCase();
+    const mode = input.classList.contains('brand') ? 'brand' : 'sku';
+    const optionMarkup = (product, index) => `<div class="invoice-product-option" role="option" aria-selected="false" data-product-index="${index}"><strong>${esc(product.sku || '')}</strong><span><small>Carton ${money(product.carton_price)} · Unit ${money(product.unit_price)}</small></span></div>`;
+    state.input = input;
+    state.row = row;
+    state.mode = mode;
+    state.activeIndex = -1;
+    if (mode === 'brand') {
+        const brandNames = [...new Map(products.map(product => [String(product.brand || '').trim().toLocaleLowerCase(), String(product.brand || '').trim()]).filter(([key, name]) => key && name)).values()];
+        state.matches = brandNames.filter(name => !query || name.toLocaleLowerCase().includes(query))
+            .sort((a, b) => {
+                const aMatch = a.toLocaleLowerCase(), bMatch = b.toLocaleLowerCase();
+                return Number(!aMatch.startsWith(query)) - Number(!bMatch.startsWith(query)) || a.localeCompare(b);
+            }).slice(0, 12);
+        state.dropdown.innerHTML = state.matches.length
+            ? state.matches.map((name, index) => {
+                const count = products.filter(p => String(p.brand || '').toLocaleLowerCase() === name.toLocaleLowerCase()).length;
+                return `<div class="invoice-product-option" role="option" aria-selected="false" data-product-index="${index}"><strong>${esc(name)}</strong><span><small>${count} SKU${count === 1 ? '' : 's'}</small></span></div>`;
+            }).join('')
+            : '<div class="invoice-product-empty">No matching brands. Add the brand in Products &amp; Prices first.</div>';
+    } else {
+        const brandQuery = row.querySelector('.brand').value.trim().toLocaleLowerCase();
+        const filtered = products.filter(product => {
+            const productBrand = String(product.brand || '').toLocaleLowerCase();
+            const productSku = String(product.sku || '').toLocaleLowerCase();
+            return (!brandQuery || productBrand.includes(brandQuery)) && (!query || productSku.includes(query));
+        }).sort((a, b) => {
+            const aSku = String(a.sku || '').toLocaleLowerCase(), bSku = String(b.sku || '').toLocaleLowerCase();
+            return Number(query && !aSku.startsWith(query)) - Number(query && !bSku.startsWith(query)) || String(a.brand).localeCompare(String(b.brand)) || String(a.sku).localeCompare(String(b.sku));
+        });
+        state.matches = filtered.slice(0, 12);
+        const skuHint = query ? '' : `<div class="invoice-product-hint">Choose a SKU${brandQuery ? ' from this brand' : ' or select a brand first'}</div>`;
+        state.dropdown.innerHTML = state.matches.length
+            ? skuHint + state.matches.map(optionMarkup).join('')
+            : '<div class="invoice-product-empty">No matching SKUs for this brand. Check the SKU or choose another brand.</div>';
+    }
+    state.dropdown.hidden = false;
+    input.setAttribute('aria-autocomplete', 'list');
+    input.setAttribute('aria-controls', state.dropdown.id);
+    input.setAttribute('aria-expanded', 'true');
+    positionInvoiceProductDropdown(state);
+}
+
 function addLine(prefill = null) {
     let tr = document.createElement('tr'), n = 'p' + Date.now() + Math.random().toString(16).slice(2);
     tr.innerHTML = `
         <td class="sr"></td>
-        <td><input class="brand" list="${n}b" placeholder="Type brand"><datalist id="${n}b">${brands.map(b => `<option value="${esc(b)}"></option>`).join('')}</datalist></td>
-        <td><input class="sku" list="${n}s" placeholder="Type SKU"><datalist id="${n}s"></datalist></td>
+        <td><input class="brand" placeholder="Search brand" autocomplete="off" aria-label="Search product brand"></td>
+        <td><input class="sku" placeholder="Search SKU description" autocomplete="off" aria-label="Search SKU description"></td>
         <td><input class="cp right" type="number" min="0" step="any" value="" title="Carton price"></td>
         <td><input class="up right" type="number" min="0" step="any" value="" title="Unit price"></td>
         <td><input class="cq" type="number" min="0" step="any" value="0"></td>
@@ -720,21 +1356,22 @@ function addLine(prefill = null) {
         if ((+cqEl.value || 0) > 0) { if (force || cpEl.value === '') cpEl.value = p.carton_price; } else if (force) cpEl.value = '';
         if ((+uqEl.value || 0) > 0) { if (force || upEl.value === '') upEl.value = p.unit_price; } else if (force) upEl.value = '';
     }
-    function fill() {
-        let q = brand.value.trim().toLowerCase();
-        tr.querySelector('datalist[id$="s"]').innerHTML = products.filter(p => !q || p.brand.toLowerCase().includes(q)).map(p => `<option value="${esc(p.sku)}"></option>`).join('');
-    }
     function find() {
         let sVal = sku.value.trim().toLowerCase();
         if (!sVal) return null;
-        return products.find(p => p.sku.toLowerCase() === sVal && (!brand.value.trim() || p.brand.toLowerCase() === brand.value.trim().toLowerCase()))
-            || products.find(p => p.sku.toLowerCase() === sVal);
+        const matches = products.filter(p => String(p.sku || '').toLowerCase() === sVal);
+        const brandVal = brand.value.trim().toLowerCase();
+        if (brandVal) return matches.find(p => String(p.brand || '').toLowerCase() === brandVal) || null;
+        return matches.length === 1 ? matches[0] : null;
     }
     function apply(preserveExistingPrices = false) {
+        const hadMatchedProduct = Boolean(tr.dataset.pid);
         let p = find();
         if (p) {
             brand.value = p.brand;
+            brand.title = p.brand;
             sku.value = p.sku;
+            sku.title = p.sku;
             tr.dataset.pid = p.id;
             tr.dataset.brand = p.brand;
             tr.dataset.sku = p.sku;
@@ -742,6 +1379,10 @@ function addLine(prefill = null) {
         } else {
             delete tr.dataset.pid;
             if (!preserveExistingPrices) {
+                if (hadMatchedProduct) {
+                    cpEl.value = '';
+                    upEl.value = '';
+                }
                 if (sku.value.trim()) {
                     tr.dataset.brand = brand.value.trim();
                     tr.dataset.sku = sku.value.trim();
@@ -755,31 +1396,76 @@ function addLine(prefill = null) {
         }
         recalc();
     }
-    brand.oninput = () => { fill(); tr.dataset.brand = brand.value.trim(); if (sku.value) apply(false); };
+    brand.oninput = () => {
+        brand.title = brand.value;
+        tr.dataset.brand = brand.value.trim();
+        if (sku.value) apply(false);
+        else delete tr.dataset.pid;
+        showInvoiceProductSuggestions(tr, brand);
+    };
     sku.oninput = () => {
+        sku.title = sku.value;
         let p = find();
         if (p) {
             apply(false);
         } else {
+            const hadMatchedProduct = Boolean(tr.dataset.pid);
             delete tr.dataset.pid;
             tr.dataset.sku = sku.value.trim();
             tr.dataset.brand = brand.value.trim();
+            if (hadMatchedProduct) { cpEl.value = ''; upEl.value = ''; }
             recalc();
         }
+        showInvoiceProductSuggestions(tr, sku);
     };
+    brand.onfocus = () => showInvoiceProductSuggestions(tr, brand);
+    sku.onfocus = () => showInvoiceProductSuggestions(tr, sku);
+    [brand, sku].forEach(input => input.onkeydown = event => {
+        const state = getInvoiceProductSearchState();
+        if (state.input !== input || state.dropdown.hidden) {
+            if (event.key === 'ArrowDown') showInvoiceProductSuggestions(tr, input);
+            return;
+        }
+        if (event.key === 'ArrowDown' && state.matches.length) {
+            event.preventDefault();
+            state.activeIndex = (state.activeIndex + 1) % state.matches.length;
+            updateInvoiceProductActiveOption(state);
+        } else if (event.key === 'ArrowUp' && state.matches.length) {
+            event.preventDefault();
+            state.activeIndex = state.activeIndex <= 0 ? state.matches.length - 1 : state.activeIndex - 1;
+            updateInvoiceProductActiveOption(state);
+        } else if (event.key === 'Enter') {
+            event.preventDefault();
+            if (state.matches.length) {
+                const match = state.matches[state.activeIndex < 0 ? 0 : state.activeIndex];
+                if (state.mode === 'brand') selectInvoiceBrand(tr, match);
+                else selectInvoiceProduct(tr, match);
+            }
+        } else if (event.key === 'Escape') {
+            event.preventDefault();
+            state.close();
+        }
+    });
     sku.onchange = () => apply(false);
     sku.onblur = () => { if (sku.value) apply(true); };
     cpEl.oninput = recalc; upEl.oninput = recalc;
     cqEl.oninput = () => { syncPrices(false); recalc(); };
     uqEl.oninput = () => { syncPrices(false); recalc(); };
+    [cpEl, upEl, cqEl, uqEl].forEach(input => input.addEventListener('focus', () => {
+        if (input.value.trim() !== '' && Number(input.value) === 0) {
+            input.value = '';
+            recalc();
+        }
+    }));
     tr.querySelector('.delete').onclick = () => { tr.remove(); renumber(); recalc(); };
 
     if (prefill && typeof prefill === 'object') {
         brand.value = prefill.brand || '';
+        brand.title = brand.value;
         sku.value = prefill.sku || '';
+        sku.title = sku.value;
         tr.dataset.brand = prefill.brand || '';
         tr.dataset.sku = prefill.sku || '';
-        fill();
         let matched = find();
         if (matched) tr.dataset.pid = matched.id;
         cqEl.value = prefill.ctn_qty || 0;
@@ -830,6 +1516,7 @@ function setEditModeUI(billNo) {
 async function resetInvoiceForm() {
     editingBillId = null;
     selectedOutletId = 0;
+    addressAutoFromSection = false;
     setEditModeUI('');
     $('customer').value = '';
     $('address').value = '';
@@ -1556,12 +2243,33 @@ if ($('customerEditForm')) $('customerEditForm').onsubmit = async (e) => {
 // =============================================================================
 // PRODUCTS & PRICES CONTROLLER
 // =============================================================================
-async function loadProducts() {
-    let rows = await api('/api/products?q=' + encodeURIComponent($('productSearch').value || ''));
-    $('productRows').innerHTML = rows.map(p => `
+let productPage = 1;
+let productLoadId = 0;
+const PRODUCT_PAGE_SIZE = 40;
+
+function renderProductsPage() {
+    let total = products.length;
+    let pages = Math.max(1, Math.ceil(total / PRODUCT_PAGE_SIZE));
+    productPage = Math.min(Math.max(1, productPage), pages);
+    let start = (productPage - 1) * PRODUCT_PAGE_SIZE;
+    let pageRows = products.slice(start, start + PRODUCT_PAGE_SIZE);
+    $('productRows').innerHTML = pageRows.length ? pageRows.map(p => {
+        let packHtml = '';
+        if (p.pieces && p.unit_g) {
+            let wtLabel = p.unit_g >= 1000 ? ((p.unit_g / 1000) + 'kg') : (p.unit_g + 'g');
+            let ctnKg = p.ctn_weight_kg != null ? p.ctn_weight_kg.toFixed(2) : ((p.pieces * p.unit_g) / 1000).toFixed(2);
+            let cls = p.pack_source === 'override' ? 'pack-pill-saved' : 'pack-pill-parsed';
+            let tag = p.pack_source === 'override' ? 'Saved' : 'Auto';
+            packHtml = `<span class="pack-pill ${cls}" title="Click Edit to customize">${p.pieces}x${wtLabel} (${ctnKg} kg) <small style="opacity:.75;">${tag}</small></span>`;
+        } else {
+            let hint = p.unit_g ? ` (${p.unit_g}g unit)` : '';
+            packHtml = `<button type="button" class="pack-pill pack-pill-missing" onclick="openEditProdModal(${p.id}, true)">Pack not set${hint}</button>`;
+        }
+        return `
         <tr data-pid="${p.id}">
             <td>${esc(p.brand)}</td>
             <td>${esc(p.sku)}</td>
+            <td>${packHtml}</td>
             <td><input class="pc" type="number" step="any" value="${p.carton_price}"></td>
             <td><input class="pu" type="number" step="any" value="${p.unit_price}"></td>
             <td class="right" style="white-space:nowrap;">
@@ -1569,10 +2277,35 @@ async function loadProducts() {
                 <button class="secondary" style="padding:4px 8px;font-size:11.5px;margin-left:4px;" onclick="openEditProdModal(${p.id})">Edit</button>
                 <button class="delete" style="padding:4px 8px;font-size:11.5px;margin-left:4px;" onclick="deleteProduct(${p.id})">Delete</button>
             </td>
-        </tr>
-    `).join('');
+        </tr>`;
+    }).join('') : '<tr><td colspan="6" class="muted">No matching products found.</td></tr>';
+
+    let from = total ? start + 1 : 0;
+    let to = Math.min(start + PRODUCT_PAGE_SIZE, total);
+    let pager = `<span class="muted">Showing ${from}-${to} of ${total} products</span>` +
+        `<button class="secondary" type="button" data-product-page="-1" ${productPage <= 1 ? 'disabled' : ''}>Previous</button>` +
+        `<span class="muted">Page ${productPage} of ${pages}</span>` +
+        `<button class="secondary" type="button" data-product-page="1" ${productPage >= pages ? 'disabled' : ''}>Next</button>`;
+    ['productPgTop', 'productPgBot'].forEach(id => { if ($(id)) $(id).innerHTML = pager; });
 }
 
+async function loadProducts() {
+    let loadId = ++productLoadId;
+    let rows = await api('/api/products?q=' + encodeURIComponent($('productSearch').value || ''));
+    if (loadId !== productLoadId) return;
+    products = rows;
+    productPage = 1;
+    renderProductsPage();
+}
+
+['productPgTop', 'productPgBot'].forEach(id => {
+    if ($(id)) $(id).onclick = e => {
+        let btn = e.target.closest('[data-product-page]');
+        if (!btn || btn.disabled) return;
+        productPage += Number(btn.getAttribute('data-product-page'));
+        renderProductsPage();
+    };
+});
 async function savePrice(id, btn) {
     let r = btn.closest('tr');
     try {
@@ -2021,6 +2754,11 @@ async function loadSettings() {
         let s = await api('/api/settings');
         if (!s) return;
 
+        if (s.appearance) {
+            const appearance = syncAppearanceControls(s.appearance);
+            applyAppearance(appearance, true);
+        }
+
         // Business settings
         if (s.business) {
             if ($('setBizName')) $('setBizName').value = s.business.business_name || 'Waseem Traders Tanda';
@@ -2049,12 +2787,24 @@ async function loadSettings() {
             }
 
             // Retention settings
-            if ($('setRetentionPolicy')) $('setRetentionPolicy').value = s.business.bill_retention_period || '3';
+            if ($('setRetentionPolicy')) $('setRetentionPolicy').value = String(s.business.bill_retention_period ?? '0');
             if ($('setAutoCleanOnStartup')) $('setAutoCleanOnStartup').checked = (s.business.auto_clean_on_startup === 'true');
         }
 
-        // Urdu toggle & Master storage dir
-        if ($('setShowUrdu')) $('setShowUrdu').checked = Boolean(s.show_urdu);
+        // Urdu toggle, App Top Header toggle, Advanced settings & Master storage dir
+
+        if ($('setShowUrdu')) $('setShowUrdu').checked = Boolean(s.show_urdu);
+        const showInvHdr = s.show_invoice_header !== false && !(s.business && s.business.show_invoice_header === 'false');
+        if ($('setShowInvoiceHeader')) $('setShowInvoiceHeader').checked = showInvHdr;
+
+        const showHdr = s.show_app_header !== false && !(s.business && s.business.show_app_header === 'false');
+
+        applyAppHeaderVisibility(showHdr, true);
+        const fb = s.section_as_address_fallback !== false && !(s.business && s.business.section_as_address_fallback === 'false');
+        useSectionAsAddressFallback = fb;
+        try { localStorage.setItem('wtSectionAsAddrFallback', String(fb)); } catch (_) { }
+        if ($('setSectionAsAddressFallback')) $('setSectionAsAddressFallback').checked = fb;
+        if ($('advAppVersion') && s.app_version) $('advAppVersion').textContent = 'v' + s.app_version;
         if ($('setMasterStorageDir')) $('setMasterStorageDir').textContent = s.storage_dir || s.db_path || 'Default Desktop Storage';
 
         // Database maintenance status
@@ -2148,7 +2898,8 @@ if ($('btnPreviewThermalRoll')) $('btnPreviewThermalRoll').onclick = async () =>
     let t = Math.max(0, Math.min(15, Number($('setThermalTopMarginMm') ? $('setThermalTopMarginMm').value : 0) || 0));
     try {
         toast(`Generating ${w}mm Thermal Roll preview (top margin ${t}mm)...`);
-        let res = await api(`/api/settings/invoice-template-preview?template=thermal&roll_mm=${encodeURIComponent(w)}&top_margin_mm=${encodeURIComponent(t)}`);
+        let showHdr = $('setShowInvoiceHeader') ? ($('setShowInvoiceHeader').checked ? 'true' : 'false') : 'true';
+        let res = await api(`/api/settings/invoice-template-preview?template=thermal&roll_mm=${encodeURIComponent(w)}&top_margin_mm=${encodeURIComponent(t)}&show_header=${showHdr}`);
         if (res && res.ok) {
             toast(`Thermal roll preview opened (${w}mm): ${res.file_path.split('\\').pop()}`);
         } else {
@@ -2169,7 +2920,8 @@ if ($('btnPreviewActiveTemplate')) $('btnPreviewActiveTemplate').onclick = async
             let t = Math.max(0, Math.min(15, Number($('setThermalTopMarginMm') ? $('setThermalTopMarginMm').value : 0) || 0));
             extra = `&roll_mm=${encodeURIComponent(w)}&top_margin_mm=${encodeURIComponent(t)}`;
         }
-        let res = await api(`/api/settings/invoice-template-preview?template=${encodeURIComponent(currentActiveTemplate)}${extra}`);
+        let showHdr = $('setShowInvoiceHeader') ? ($('setShowInvoiceHeader').checked ? 'true' : 'false') : 'true';
+        let res = await api(`/api/settings/invoice-template-preview?template=${encodeURIComponent(currentActiveTemplate)}${extra}&show_header=${showHdr}`);
         if (res && res.ok) {
             toast(`Sample preview opened! Saved to: ${res.file_path.split('\\').pop()}`);
         } else {
@@ -2217,7 +2969,7 @@ if ($('btnSaveRetentionSettings')) $('btnSaveRetentionSettings').onclick = async
 };
 
 if ($('btnPurgeOldBillsNow')) $('btnPurgeOldBillsNow').onclick = async () => {
-    let months = +($('setRetentionPolicy').value || 3);
+    let months = Number($('setRetentionPolicy').value || 0);
     if (months === 0) return toast('Retention policy is set to "Keep all bills". Change policy to clean up.');
     try {
         // Dry run preview
@@ -2278,13 +3030,14 @@ async function init() {
     initBillHistoryFilters();
     initDashboardTimeFilter();
     loadBillFilterOptions();
+    if (typeof loadTodayPanel === 'function') loadTodayPanel();
     await loadDashboard('month');
 
     // Startup auto cleanup check if configured
     try {
         let s = await api('/api/settings');
         if (s && s.business && s.business.auto_clean_on_startup === 'true') {
-            let m = +(s.business.bill_retention_period || 3);
+            let m = Number(s.business.bill_retention_period ?? 0);
             if (m > 0) {
                 let res = await api('/api/settings/cleanup-bills', { method: 'POST', body: JSON.stringify({ months: m, dry_run: false }) });
                 if (res && res.deleted_bills > 0) {
@@ -2304,7 +3057,12 @@ init().catch(e => toast(e.message));
 // DISTRIBUTION & OUTLETS SUBSYSTEM (PHASE 1 & PHASE 3)
 // =============================================================================
 
-// Wire section change to auto-select booker and company
+// Wire section change to auto-select booker, company, and optional address fallback
+if ($('address')) {
+    $('address').addEventListener('input', () => {
+        addressAutoFromSection = false;
+    });
+}
 if ($('invSection')) {
     $('invSection').addEventListener('input', () => {
         let val = $('invSection').value.trim();
@@ -2316,17 +3074,21 @@ if ($('invSection')) {
         if (match && match.company && $('invCompany')) {
             setInvoiceSelectValue($('invCompany'), match.company);
         }
+        if (useSectionAsAddressFallback && $('address') && (!$('address').value.trim() || addressAutoFromSection)) {
+            $('address').value = val;
+            addressAutoFromSection = Boolean(val);
+        }
     });
 }
 
-// Scoped Sub-Navigation Tabs Switching (#distribution and #reports)
+// Scoped Sub-Navigation Tabs Switching (#distribution, #products, and #reports)
 document.querySelectorAll('.sub-nav-btn').forEach(btn => {
     btn.onclick = () => {
         let sec = btn.closest('section') || document;
         sec.querySelectorAll('.sub-nav-btn').forEach(b => b.classList.remove('active'));
         sec.querySelectorAll('.subtab').forEach(s => s.classList.remove('show'));
         btn.classList.add('active');
-        let subId = btn.dataset.subtab || btn.dataset.reportSub;
+        let subId = btn.dataset.subtab || btn.dataset.reportSub || btn.dataset.prodSub;
         let target = $(subId);
         if (target) target.classList.add('show');
         if (subId === 'subOutlets') loadOutlets();
@@ -2334,11 +3096,20 @@ document.querySelectorAll('.sub-nav-btn').forEach(btn => {
         if (subId === 'subSections') loadSections();
         if (subId === 'subCompanies') loadCompanies();
         if (subId === 'subAuditLog' && typeof auLoad === 'function') auLoad();
+        if (subId === 'subProductCatalog') {
+            loadProducts();
+            if (typeof loadDelBrands === 'function') loadDelBrands();
+        }
         if (subId === 'subSalesAnalysis') { loadSummary(); loadCustomerReport(); }
+
         if (subId === 'subTonnageReport' && typeof tnLoad === 'function') tnLoad();
+
         if (subId === 'subPackSizes' && typeof pkLoad === 'function') pkLoad();
-        if (subId === 'subPriceStructure' && typeof psLoadBrands === 'function') psLoadBrands();
+
+        if (typeof syncTreeLeafActiveStates === 'function') syncTreeLeafActiveStates();
+
     };
+
 });
 
 // Outlets & Distribution Management
@@ -2503,6 +3274,7 @@ if ($('outletEditForm')) $('outletEditForm').onsubmit = async (e) => {
         notes: $('editOutletNotes') ? $('editOutletNotes').value.trim() : ''
     };
     try {
+        let savedId = oid ? Number(oid) : 0;
         if (oid) {
             await api('/api/outlets/' + oid, {
                 method: 'PUT',
@@ -2510,15 +3282,33 @@ if ($('outletEditForm')) $('outletEditForm').onsubmit = async (e) => {
             });
             toast(`Outlet [${payload.cust_code || payload.name}] updated successfully.`);
         } else {
-            await api('/api/outlets', {
+            let created = await api('/api/outlets', {
                 method: 'POST',
                 body: JSON.stringify(payload)
             });
+            savedId = Number(created && created.id ? created.id : 0);
             toast(`New Outlet [${payload.cust_code || payload.name}] registered.`);
         }
+        const fromInvoice = outletEditContext === 'invoice';
         closeModal('outletEditModal');
         await loadDistributionMasters();
-        await loadOutlets();
+        await loadCustomerSuggestions();
+        if (fromInvoice) {
+            selectedOutletId = savedId;
+            if ($('customer')) $('customer').value = payload.name;
+            if ($('invCustCode')) $('invCustCode').value = payload.cust_code || '';
+            if ($('invSection')) $('invSection').value = payload.section || '';
+            if (typeof window.applyInvoiceAddressWithFallback === 'function') {
+                window.applyInvoiceAddressWithFallback(payload.address, payload.section);
+            } else if ($('address')) {
+                $('address').value = payload.address || (useSectionAsAddressFallback ? (payload.section || '') : '');
+            }
+            if ($('invBooker') && payload.order_booker) setInvoiceSelectValue($('invBooker'), payload.order_booker);
+            if ($('invCompany') && payload.company) setInvoiceSelectValue($('invCompany'), payload.company);
+            if (typeof loadTodayPanel === 'function') loadTodayPanel();
+        } else {
+            await loadOutlets();
+        }
     } catch (err) {
         toast('Save outlet failed: ' + (err.message || 'Error'));
     }
@@ -3028,20 +3818,88 @@ async function handleRecoveryFileUpload(file) {
 // SETTINGS: URDU TOGGLE & MASTER STORAGE RELOCATION (PHASE 2 & PHASE 3)
 // =============================================================================
 if ($('setShowUrdu')) {
+
     $('setShowUrdu').onchange = async () => {
+
         let val = $('setShowUrdu').checked ? 'true' : 'false';
+
         try {
+
             await api('/api/settings', {
+
                 method: 'POST',
+
                 body: JSON.stringify({
+
                     business: { show_urdu: val }
+
                 })
+
             });
+
             toast(val === 'true' ? 'Urdu bilingual headings enabled on invoices.' : 'Urdu bilingual headings turned off.');
+
         } catch (e) {
+
             toast('Failed to update Urdu setting: ' + e.message);
+
         }
+
     };
+
+}
+
+
+
+if ($('setShowInvoiceHeader')) {
+    $('setShowInvoiceHeader').onchange = async () => {
+        let checked = $('setShowInvoiceHeader').checked;
+        try {
+            await api('/api/settings', {
+                method: 'POST',
+                body: JSON.stringify({
+                    business: { show_invoice_header: checked ? 'true' : 'false' }
+                })
+            });
+            toast(checked ? 'Company header enabled on invoice templates.' : 'Company header hidden on invoice templates.');
+        } catch (e) {
+            toast('Failed to update invoice header setting: ' + e.message);
+        }
+    };
+}
+
+if ($('setShowAppHeader')) {
+
+    $('setShowAppHeader').onchange = async () => {
+
+        let checked = $('setShowAppHeader').checked;
+
+        applyAppHeaderVisibility(checked, true);
+
+        try {
+
+            await api('/api/settings', {
+
+                method: 'POST',
+
+                body: JSON.stringify({
+
+                    business: { show_app_header: checked ? 'true' : 'false' }
+
+                })
+
+            });
+
+            toast(checked ? 'Company top header bar enabled.' : 'Company top header bar hidden.');
+
+        } catch (e) {
+
+            toast('Failed to update top header setting: ' + e.message);
+
+        }
+
+    };
+
 }
 
 if ($('btnRelocateDataDir')) {
@@ -3082,7 +3940,7 @@ if ($('productSearch')) {
         clearTimeout(prodDebounceTimer);
         prodDebounceTimer = setTimeout(() => {
             loadProducts();
-        }, 150);
+        }, 240);
     });
 }
 
@@ -3102,41 +3960,123 @@ if ($('customerSearch')) {
 // V1.3 PARITY CONTROLLERS & RECOVERY -> AUTOPILOT BRIDGE
 // =============================================================================
 
-// 1. 1-Click Bridge: Recovery Formator -> Recovery AutoPilot
-window.openReportInAutoPilot = function(encPath) {
+// 1. 1-Click Direct Native Bridge: Recovery Formator -> Recovery AutoPilot
+window.openReportInAutoPilot = async function(encPath) {
     let filePath = decodeURIComponent(encPath || '');
     showTab('autopilot');
-    let f = $('apFrame');
-    if (!f) return;
-    const dispatchPath = () => {
-        if (!filePath) return;
+    if (filePath && typeof apCall === 'function') {
         try {
-            f.contentWindow.postMessage({ type: 'LOAD_REPORT', path: filePath }, '*');
-            toast('Loaded report into Recovery AutoPilot!');
-        } catch (err) {
-            console.error('AutoPilot bridge error:', err);
+            let res = await apCall('load_file', [filePath]);
+            if (res && res.success) {
+                apApplyState(res.data);
+                apLog(`Loaded from Recovery Formator: ${res.data.filename}`, 'success');
+                toast('Loaded report into Recovery AutoPilot!');
+            } else if (res && res.error) {
+                toast('Could not load report: ' + res.error);
+            }
+        } catch (e) {
+            toast('AutoPilot load failed: ' + e.message);
         }
-    };
-    if (!f.getAttribute('src')) {
-        f.onload = () => setTimeout(dispatchPath, 450);
-        f.setAttribute('src', f.dataset.src || '/autopilot');
-    } else {
-        setTimeout(dispatchPath, 150);
     }
 };
 
-// 2. Today's Invoices Live Panel (#todayPanel)
+// 2. Closeable Side Menu + Top-Right Live Bills Drawer + Advanced Settings + Edit Customer
+(function initSidebarToggle() {
+    const shell = document.querySelector('.shell');
+    const toggleBtn = $('btnToggleSidebar');
+    const closeBtn = $('btnCloseSidebar');
+    if (!shell) return;
+    function setCollapsed(collapsed, persist = true) {
+        shell.classList.toggle('sidebar-collapsed', Boolean(collapsed));
+        if (toggleBtn) toggleBtn.setAttribute('aria-expanded', String(!collapsed));
+        if (persist) {
+            try { localStorage.setItem('wtSidebarCollapsed', collapsed ? '1' : '0'); } catch (_) { }
+        }
+    }
+    try {
+        if (localStorage.getItem('wtSidebarCollapsed') === '1') setCollapsed(true, false);
+    } catch (_) { }
+    if (toggleBtn) toggleBtn.onclick = () => setCollapsed(!shell.classList.contains('sidebar-collapsed'));
+    if (closeBtn) closeBtn.onclick = () => setCollapsed(true);
+})();
+
+if ($('setSectionAsAddressFallback')) {
+    $('setSectionAsAddressFallback').onchange = async () => {
+        const enabled = $('setSectionAsAddressFallback').checked;
+        useSectionAsAddressFallback = enabled;
+        try { localStorage.setItem('wtSectionAsAddrFallback', String(enabled)); } catch (_) { }
+        try {
+            await api('/api/settings', {
+                method: 'POST',
+                body: JSON.stringify({
+                    business: { section_as_address_fallback: enabled ? 'true' : 'false' }
+                })
+            });
+            toast(enabled
+                ? 'Section / Beat will be used as Address when customer address is empty.'
+                : 'Section / Beat address fallback turned off.');
+        } catch (e) {
+            toast('Failed to save setting: ' + e.message);
+        }
+    };
+}
+
 let tdPicked = {};
+function setLiveDrawerOpen(open) {
+    const drawer = $('liveBillsDrawer');
+    const backdrop = $('liveBillsBackdrop');
+    const trigger = $('btnLiveBillsDrawer');
+    if (drawer) {
+        drawer.classList.toggle('open', Boolean(open));
+        drawer.setAttribute('aria-hidden', String(!open));
+    }
+    if (backdrop) {
+        backdrop.classList.toggle('open', Boolean(open));
+        backdrop.setAttribute('aria-hidden', String(!open));
+    }
+    if (trigger) trigger.setAttribute('aria-expanded', String(Boolean(open)));
+    if (open) loadTodayPanel();
+}
+if ($('btnLiveBillsDrawer')) {
+    $('btnLiveBillsDrawer').onclick = () => {
+        const isOpen = $('liveBillsDrawer')?.classList.contains('open');
+        setLiveDrawerOpen(!isOpen);
+    };
+}
+if ($('btnCloseLiveDrawer')) $('btnCloseLiveDrawer').onclick = () => setLiveDrawerOpen(false);
+if ($('liveBillsBackdrop')) $('liveBillsBackdrop').onclick = () => setLiveDrawerOpen(false);
+document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && $('liveBillsDrawer')?.classList.contains('open')) {
+        setLiveDrawerOpen(false);
+    }
+});
+
+if ($('tdDateInput') && $('billDate')) {
+    $('tdDateInput').value = $('billDate').value || new Date().toISOString().slice(0, 10);
+    $('tdDateInput').addEventListener('change', () => {
+        tdPicked = {};
+        loadTodayPanel();
+    });
+}
+
 async function loadTodayPanel() {
-    let d = $('billDate') ? $('billDate').value : '';
+    let d = ($('tdDateInput') && $('tdDateInput').value) ? $('tdDateInput').value : ($('billDate') ? $('billDate').value : '');
     let tbody = $('todayRows');
     if (!tbody) return;
+    let todayIso = new Date().toISOString().slice(0, 10);
+    if ($('tdTitle')) {
+        $('tdTitle').textContent = (!d || d === todayIso) ? "Today's Invoices (Live)" : `Live Invoices (${d})`;
+    }
     if (!d) {
         tbody.innerHTML = '<tr><td colspan="8" class="muted tdempty">Select a bill date to view invoices.</td></tr>';
+        if ($('liveBillsCountBadge')) $('liveBillsCountBadge').textContent = '0';
         return;
     }
     try {
         let rows = await api('/api/bills?' + new URLSearchParams({ start: d, end: d, limit: 2000, sort: 'added_desc' }));
+        if ($('liveBillsCountBadge')) {
+            $('liveBillsCountBadge').textContent = Array.isArray(rows) ? String(rows.length) : '0';
+        }
         if (!Array.isArray(rows) || !rows.length) {
             tbody.innerHTML = '<tr><td colspan="8" class="muted tdempty">No invoices created for this date yet.</td></tr>';
             if ($('tdTotalSum')) $('tdTotalSum').textContent = 'Total: PKR 0.00 (0 bills)';
@@ -3177,19 +4117,19 @@ function updateTdSelectionCount(totalCount) {
         $('tdSelectAll').checked = totalCount > 0 && cnt === totalCount;
     }
 }
-if ($('tdRows')) {
-    $('tdRows').addEventListener('change', e => {
+if ($('todayRows')) {
+    $('todayRows').addEventListener('change', e => {
         let cb = e.target.closest('.tdchk');
         if (!cb) return;
         let id = cb.dataset.tdId;
         if (cb.checked) tdPicked[id] = 1; else delete tdPicked[id];
-        updateTdSelectionCount($('tdRows').querySelectorAll('.tdchk').length);
+        updateTdSelectionCount($('todayRows').querySelectorAll('.tdchk').length);
     });
 }
 if ($('tdSelectAll')) {
     $('tdSelectAll').addEventListener('change', function() {
         tdPicked = {};
-        let cbs = $('tdRows') ? $('tdRows').querySelectorAll('.tdchk') : [];
+        let cbs = $('todayRows') ? $('todayRows').querySelectorAll('.tdchk') : [];
         cbs.forEach(cb => {
             cb.checked = this.checked;
             if (this.checked) tdPicked[cb.dataset.tdId] = 1;
@@ -3219,35 +4159,73 @@ if ($('tdBatchPrint')) {
         }
     };
 }
-if ($('billDate')) $('billDate').addEventListener('change', () => { tdPicked = {}; loadTodayPanel(); });
+if ($('billDate')) {
+    $('billDate').addEventListener('change', () => {
+        if ($('tdDateInput')) $('tdDateInput').value = $('billDate').value || '';
+        tdPicked = {};
+        loadTodayPanel();
+    });
+}
 
-// 3. In-Invoice Rename Customer (#custRename) using showAppPrompt (WebView2 safe)
-if ($('custRename')) {
-    $('custRename').onclick = async () => {
+// 3. In-Invoice Edit Customer / Outlet (#custEditBtn -> opens full #outletEditModal)
+if ($('custEditBtn')) {
+    $('custEditBtn').onclick = async () => {
         try {
+            await loadDistributionMasters();
             let oid = selectedOutletId;
-            if (!oid) return toast('Select an existing outlet from dropdown first.');
-            let cur = await api('/api/outlets/' + oid);
-            let nn = await showAppPrompt({
-                title: 'Rename Customer / Outlet',
-                message: `Current Name: "${cur.name}"\nEnter updated shop / customer name:`,
-                defaultValue: cur.name || '',
-                confirmText: 'Rename Outlet',
-                cancelText: 'Cancel'
-            });
-            if (nn === null) return;
-            nn = nn.trim();
-            if (!nn) return toast('Outlet name cannot be empty.');
-            if (nn === cur.name) return toast('No change detected.');
-            await api('/api/outlets/' + oid + '/rename', {
-                method: 'POST',
-                body: JSON.stringify({ name: nn })
-            });
-            $('customer').value = nn;
-            toast(`Renamed: ${cur.name} → ${nn}`);
-            loadTodayPanel();
-            loadCustomerSuggestions();
+            if (!oid) {
+                let typedName = $('customer') ? $('customer').value.trim() : '';
+                if (!typedName) {
+                    toast('Type or select a customer first to edit or add their profile.');
+                    if ($('customer')) $('customer').focus();
+                    return;
+                }
+                let comp = $('invCompany') ? $('invCompany').value.trim() : '';
+                let p = new URLSearchParams({ q: typedName, limit: 10 });
+                if (comp) p.set('company', comp);
+                let hits = (await api('/api/outlet-search?' + p)).filter(o => (o.name || '').toLowerCase() === typedName.toLowerCase());
+                if (hits.length === 1) oid = hits[0].id;
+            }
+            outletEditContext = 'invoice';
+            if (oid) {
+                let outlet = await api('/api/outlets/' + oid);
+                selectedOutletId = outlet.id;
+                if ($('editOutletId')) $('editOutletId').value = outlet.id;
+                $('editOutletOriginalCode').value = outlet.cust_code || '';
+                $('editOutletCode').value = outlet.cust_code || '';
+                $('editOutletCode').readOnly = false;
+                $('editOutletName').value = outlet.name || '';
+                $('editOutletAddress').value = outlet.address || '';
+                $('editOutletSection').value = outlet.section || '';
+                if ($('editOutletBooker')) setInvoiceSelectValue($('editOutletBooker'), outlet.booker || '');
+                if ($('editOutletCompany')) setInvoiceSelectValue($('editOutletCompany'), outlet.company || 'General');
+                $('editOutletPhone').value = outlet.phone || '';
+                if ($('editOutletOwner')) $('editOutletOwner').value = outlet.owner || '';
+                if ($('editOutletChannel')) $('editOutletChannel').value = outlet.channel || 'Retail';
+                if ($('editOutletVisitDay')) $('editOutletVisitDay').value = outlet.visit_day || '';
+                if ($('editOutletNotes')) $('editOutletNotes').value = outlet.notes || '';
+                $('modalOutletTitle').textContent = `Edit Customer [${outlet.cust_code || outlet.name}]`;
+            } else {
+                if ($('editOutletId')) $('editOutletId').value = '';
+                $('editOutletOriginalCode').value = '';
+                $('editOutletCode').value = $('invCustCode') ? $('invCustCode').value.trim() : '';
+                $('editOutletCode').readOnly = false;
+                $('editOutletName').value = $('customer') ? $('customer').value.trim() : '';
+                $('editOutletAddress').value = $('address') ? $('address').value.trim() : '';
+                $('editOutletSection').value = $('invSection') ? $('invSection').value.trim() : '';
+                if ($('editOutletBooker')) setInvoiceSelectValue($('editOutletBooker'), $('invBooker') ? $('invBooker').value : '');
+                if ($('editOutletCompany')) setInvoiceSelectValue($('editOutletCompany'), ($('invCompany') && $('invCompany').value) ? $('invCompany').value : (distCompanies.length ? (distCompanies[0].name || 'General') : 'General'));
+                $('editOutletPhone').value = '';
+                if ($('editOutletOwner')) $('editOutletOwner').value = '';
+                if ($('editOutletChannel')) $('editOutletChannel').value = 'Retail';
+                if ($('editOutletVisitDay')) $('editOutletVisitDay').value = '';
+                if ($('editOutletNotes')) $('editOutletNotes').value = '';
+                $('modalOutletTitle').textContent = 'Register / Edit Customer Profile';
+            }
+            $('outletEditModal').classList.add('open');
+            $('editOutletName').focus();
         } catch (e) {
+            outletEditContext = null;
             toast(e.message);
         }
     };
@@ -3290,14 +4268,7 @@ if ($('custRename')) {
         if ($('skuForm')) $('skuForm').addEventListener('submit', () => { manual = false; });
     }
 
-    // Edit Product Modal
-    if ($('editProdCtn') && $('editProdUnit')) {
-        $('editProdCtn').addEventListener('change', () => {
-            computeUnit($('editProdBrand').value, $('editProdSku').value, $('editProdCtn'), $('editProdUnit'), false);
-        });
-    }
-
-    // Products Catalog Table Rows
+    // Products Catalog Table Rows (Carton Price -> Auto Unit Price using linked pieces if known)
     if ($('productRows')) {
         $('productRows').addEventListener('change', e => {
             if (!e.target.classList.contains('pc')) return;
@@ -3311,8 +4282,40 @@ if ($('custRename')) {
     }
 })();
 
-// 5. Product Edit Modal, Product Delete & Brand Delete
-window.openEditProdModal = (pid) => {
+// 5. Product Edit Modal (Linked Pricing + Pack Size & Tonnage), Product Delete & Brand Delete
+let editProdSalesCache = null;
+
+function updateEditProdLiveTonnage(autoCalcUnit = false) {
+    let pieces = parseFloat($('editProdPieces') ? $('editProdPieces').value : '') || 0;
+    let unitG = parseFloat($('editProdUnitG') ? $('editProdUnitG').value : '') || 0;
+    let ctnPrice = parseFloat($('editProdCtn') ? $('editProdCtn').value : '') || 0;
+    let box = $('editProdTonnageMeta');
+    if (autoCalcUnit && pieces > 0 && ctnPrice > 0 && $('editProdUnit')) {
+        $('editProdUnit').value = String(Math.round((ctnPrice / pieces) * 100) / 100);
+    }
+    if (!box) return;
+    if (pieces > 0 && unitG > 0) {
+        let ctnKg = (pieces * unitG) / 1000.0;
+        let ctnsPerTon = 1000.0 / ctnKg;
+        let perPiecePrice = pieces > 0 && ctnPrice > 0 ? (ctnPrice / pieces).toFixed(2) : '—';
+        box.innerHTML = `<strong>Carton Net Weight:</strong> ${ctnKg.toFixed(3)} KG/ctn &nbsp;|&nbsp; <strong>1 Metric Ton:</strong> ${ctnsPerTon.toFixed(2)} cartons &nbsp;|&nbsp; <strong>Calc Unit Rate:</strong> PKR ${perPiecePrice}`;
+    } else if (pieces > 0) {
+        box.innerHTML = `<span style="color:#b45309;">Enter Unit Weight (g/ml) to calculate Carton Weight & Tonnage.</span>`;
+    } else if (unitG > 0) {
+        box.innerHTML = `<span style="color:#b45309;">Detected Unit Weight: ${unitG}g. Enter Pieces per Carton to complete tonnage setup.</span>`;
+    } else {
+        box.innerHTML = `<span class="muted">Enter Pieces per Carton & Unit Weight (g/ml) to enable Tonnage calculation.</span>`;
+    }
+}
+
+['editProdPieces', 'editProdUnitG'].forEach(id => {
+    if ($(id)) $(id).addEventListener('input', () => updateEditProdLiveTonnage(id === 'editProdPieces'));
+});
+if ($('editProdCtn')) {
+    $('editProdCtn').addEventListener('input', () => updateEditProdLiveTonnage(true));
+}
+
+window.openEditProdModal = async (pid, focusPack = false) => {
     let p = products.find(x => x.id === pid);
     if (!p) return toast('Product record not found.');
     $('editProdId').value = p.id;
@@ -3320,8 +4323,71 @@ window.openEditProdModal = (pid) => {
     $('editProdSku').value = p.sku || '';
     $('editProdCtn').value = p.carton_price || 0;
     $('editProdUnit').value = p.unit_price || 0;
+    if ($('editProdPieces')) $('editProdPieces').value = p.pieces != null ? p.pieces : '';
+    if ($('editProdUnitG')) $('editProdUnitG').value = p.unit_g != null ? p.unit_g : '';
+    if ($('editProdModalTitle')) $('editProdModalTitle').textContent = `Edit Product & Tonnage — ${p.sku}`;
+    if ($('editProdSalesMeta')) $('editProdSalesMeta').textContent = 'Loading lifetime tonnage & sales history...';
+    if ($('btnClearProdPack')) $('btnClearProdPack').style.display = p.pack_source === 'override' ? 'inline-block' : 'none';
+    const badge = $('editProdPackBadge');
+    if (badge) {
+        if (p.pack_source === 'override') { badge.className = 'badge badge-green'; badge.textContent = 'Saved Pack Override'; }
+        else if (p.pack_source === 'parsed') { badge.className = 'badge badge-blue'; badge.textContent = 'Auto-Parsed from SKU'; }
+        else { badge.className = 'badge badge-red'; badge.textContent = 'Pack Missing'; }
+    }
+    updateEditProdLiveTonnage(false);
     $('editProdModal').classList.add('open');
+    if (focusPack && $('editProdPieces')) setTimeout(() => $('editProdPieces').focus(), 80);
+
+    try {
+        let d = await api(`/api/products/${pid}/details`);
+        if (+$('editProdId').value !== pid) return;
+        if (d.pieces != null && $('editProdPieces')) $('editProdPieces').value = d.pieces;
+        if (d.unit_g != null && $('editProdUnitG')) $('editProdUnitG').value = d.unit_g;
+        if ($('btnClearProdPack')) $('btnClearProdPack').style.display = d.pack_source === 'override' ? 'inline-block' : 'none';
+        if (badge) {
+            if (d.pack_source === 'override') { badge.className = 'badge badge-green'; badge.textContent = 'Saved Pack Override'; }
+            else if (d.pack_source === 'parsed') { badge.className = 'badge badge-blue'; badge.textContent = 'Auto-Parsed from SKU'; }
+            else { badge.className = 'badge badge-red'; badge.textContent = 'Pack Missing'; }
+        }
+        updateEditProdLiveTonnage(false);
+        if ($('editProdSalesMeta') && d.sales) {
+            let s = d.sales;
+            let tonTxt = s.total_kg != null ? `${Number(s.total_kg).toLocaleString()} KG (${s.total_tons.toFixed(3)} Tons)` : 'Set pack weight above to compute KG/Tons';
+            $('editProdSalesMeta').innerHTML = `<strong>Lifetime Sales:</strong> ${s.bills_count} bill(s) · ${s.total_ctn} ctn, ${s.total_units} units · PKR ${money(s.total_revenue)}<br><strong>Lifetime Volume:</strong> ${tonTxt}`;
+        }
+    } catch (e) {
+        if ($('editProdSalesMeta')) $('editProdSalesMeta').textContent = '';
+    }
 };
+
+if ($('btnClearProdPack')) {
+    $('btnClearProdPack').onclick = async () => {
+        let pid = +$('editProdId').value;
+        if (!pid) return;
+        let ok = await showAppConfirm({
+            title: 'Reset Custom Pack Override?',
+            message: 'Remove the saved custom pack size and revert to auto-detecting weight from the SKU name?',
+            confirmText: 'Reset Pack',
+            cancelText: 'Cancel',
+            type: 'warning'
+        });
+        if (!ok) return;
+        try {
+            await api('/api/products/' + pid, {
+                method: 'PUT',
+                body: JSON.stringify({ clear_pack_override: true })
+            });
+            await refreshMasters();
+            await loadProducts();
+            if (typeof pkLoad === 'function') pkLoad();
+            if (typeof tnLoad === 'function') tnLoad();
+            await openEditProdModal(pid, false);
+            toast('Pack override cleared — reverted to SKU name auto-detection.');
+        } catch (err) {
+            toast(err.message);
+        }
+    };
+}
 
 if ($('editProdForm')) {
     $('editProdForm').onsubmit = async (e) => {
@@ -3333,6 +4399,12 @@ if ($('editProdForm')) {
             carton_price: +$('editProdCtn').value || 0,
             unit_price: +$('editProdUnit').value || 0
         };
+        let rawPieces = $('editProdPieces') ? $('editProdPieces').value.trim() : '';
+        let rawUnitG = $('editProdUnitG') ? $('editProdUnitG').value.trim() : '';
+        if (rawPieces !== '') {
+            payload.pieces = parseFloat(rawPieces);
+            if (rawUnitG !== '') payload.unit_g = parseFloat(rawUnitG);
+        }
         if (!payload.brand || !payload.sku) return toast('Brand and SKU description are required.');
         try {
             await api('/api/products/' + pid, { method: 'PUT', body: JSON.stringify(payload) });
@@ -3340,7 +4412,9 @@ if ($('editProdForm')) {
             await refreshMasters();
             await loadProducts();
             if (typeof loadDelBrands === 'function') loadDelBrands();
-            toast('Product updated successfully.');
+            if (typeof pkLoad === 'function') pkLoad();
+            if (typeof tnLoad === 'function') tnLoad();
+            toast('Product & tonnage pack details updated.');
         } catch (err) {
             toast(err.message);
         }
@@ -3477,7 +4551,8 @@ if ($('delBrandBtn')) {
                 `<button class="primary" type="button" id="tnGoPacks" style="padding:4px 10px;margin-left:6px;font-size:12px;">Fill Pack Sizes →</button>` +
                 `<br><small>Examples: ${d.no_weight.slice(0, 4).map(m => esc(m.sku)).join(', ')}${d.no_weight.length > 4 ? ' ...' : ''}</small>`;
             $('tnGoPacks').onclick = () => {
-                let b = document.querySelector('[data-report-sub="subPackSizes"]');
+                let b = document.querySelector('#products [data-prod-sub="subPackSizes"]');
+                showTab('products');
                 if (b) b.click();
             };
         } else {
@@ -3705,7 +4780,7 @@ if ($('delBrandBtn')) {
     window.pkLoad = load;
 })();
 
-// 8. Price Structure Export Controller (#subPriceStructure)
+// 8. Price Structure Export Controller (Product Catalog dialog)
 window.psLoadBrands = async function() {
     let sel = $('psBrand');
     if (!sel) return;
@@ -3723,14 +4798,52 @@ window.psLoadBrands = async function() {
         if (cur) sel.value = cur;
     } catch (e) {}
 };
-document.querySelectorAll('[data-ps]').forEach(b => {
-    b.onclick = () => {
-        let brand = $('psBrand') ? $('psBrand').value : '';
-        let p = new URLSearchParams({ format: b.getAttribute('data-ps') });
-        if (brand) p.set('brand', brand);
-        window.location = '/api/reports/price-structure?' + p.toString();
+if ($('btnOpenPriceExport')) $('btnOpenPriceExport').onclick = async () => {
+    await psLoadBrands();
+    $('priceExportModal').classList.add('open');
+};
+function psExportPayload() {
+    return {
+        format: $('psFormat') ? $('psFormat').value : 'pdf',
+        brand: $('psBrand') ? $('psBrand').value : ''
     };
-});
+}
+if ($('psSaveAs')) $('psSaveAs').onclick = async function() {
+    let btn = this;
+    btn.disabled = true;
+    try {
+        let res = await api('/api/reports/price-structure/save', {
+            method: 'POST', body: JSON.stringify(psExportPayload())
+        });
+        if (res.cancelled) return;
+        closeModal('priceExportModal');
+        toast('Price list saved: ' + res.path);
+        api('/api/native/reveal-folder', { method: 'POST', body: JSON.stringify({ path: res.path }) }).catch(() => {});
+    } catch (e) {
+        toast('Could not save price list: ' + e.message);
+    } finally {
+        btn.disabled = false;
+    }
+};
+if ($('psPrint')) $('psPrint').onclick = async function() {
+    let btn = this;
+    btn.disabled = true;
+    try {
+        let res = await api('/api/reports/price-structure/print', {
+            method: 'POST', body: JSON.stringify(psExportPayload())
+        });
+        closeModal('priceExportModal');
+        if (res.printed) {
+            toast('Price list sent to the default printer.');
+        } else if (res.opened) {
+            toast('Direct printing is unavailable. Price list opened; print it from the document app.');
+        }
+    } catch (e) {
+        toast('Could not print price list: ' + e.message);
+    } finally {
+        btn.disabled = false;
+    }
+};
 
 // 9. Bill Audit Log Controller (#subAuditLog)
 let auOff = 0;
@@ -3768,6 +4881,7 @@ if ($('auQ')) $('auQ').addEventListener('keydown', e => { if (e.key === 'Enter')
 window.bkLoad = async function() {
     if (!$('bkRows')) return;
     const fmtSize = b => b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+    const fmtInterval = minutes => Number(minutes) >= 1440 ? 'Daily' : Number(minutes) >= 60 ? `Every ${Number(minutes) / 60}h` : `Every ${Number(minutes)}m`;
     try {
         let d = await api('/api/backup/list');
         if ($('bkInfo')) {
@@ -3775,10 +4889,11 @@ window.bkLoad = async function() {
                 (d.extra_dir ? `<br>Mirror Directory: <b>${esc(d.extra_dir)}</b> ${d.extra_ok ? '<span class="ok">(Verified)</span>' : '<span class="bad">(Folder unavailable)</span>'}` : '');
         }
         if ($('bkExtra') && document.activeElement !== $('bkExtra')) $('bkExtra').value = d.extra_dir || '';
+        if ($('bkInterval') && document.activeElement !== $('bkInterval')) $('bkInterval').value = String(d.interval_minutes || 30);
         $('bkRows').innerHTML = (d.files && d.files.length) ? d.files.map(f => `
             <tr>
                 <td>${esc(String(f.at || '').replace('T', ' ').slice(0, 19))}</td>
-                <td><span class="badge ${f.kind === 'auto' ? 'badge-blue' : 'badge-green'}">${f.kind === 'auto' ? 'Auto (30m)' : 'Manual'}</span></td>
+                <td><span class="badge ${f.kind === 'auto' ? 'badge-blue' : 'badge-green'}">${f.kind === 'auto' ? `Auto · ${fmtInterval(d.interval_minutes || 30)}` : 'Manual'}</span></td>
                 <td class="right">${fmtSize(f.size)}</td>
                 <td class="right"><a class="view" style="text-decoration:none;" href="/api/backup/download?name=${encodeURIComponent(f.name)}">Download</a></td>
             </tr>`).join('') : '<tr><td colspan="4" class="muted">No backups created yet.</td></tr>';
@@ -3799,9 +4914,524 @@ if ($('bkSave')) $('bkSave').onclick = async () => {
     try {
         await api('/api/backup/config', {
             method: 'POST',
-            body: JSON.stringify({ extra_dir: $('bkExtra') ? $('bkExtra').value.trim() : '' })
+            body: JSON.stringify({
+                extra_dir: $('bkExtra') ? $('bkExtra').value.trim() : '',
+                interval_minutes: Number($('bkInterval') ? $('bkInterval').value : 30)
+            })
         });
-        toast('Mirror folder saved!');
+        toast('Backup settings saved.');
         await bkLoad();
     } catch (e) { toast(e.message); }
 };
+if ($('bkImportPreview')) $('bkImportPreview').onclick = async () => {
+    const file = $('bkImportFile') && $('bkImportFile').files[0];
+    const box = $('bkImportPreviewBox');
+    if (!file) { toast('Choose a database backup file first.'); return; }
+    const btn = $('bkImportPreview');
+    btn.disabled = true;
+    box.style.display = 'block';
+    box.innerHTML = '<span class="muted">Checking backup integrity and comparing records…</span>';
+    try {
+        const res = await fetch('/api/backup/import/preview', {
+            method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-Filename': encodeURIComponent(file.name) }, body: file
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Could not load this backup.');
+        const labels = { bills: 'Bills', bill_lines: 'Bill lines', customers: 'Customers', products: 'Products', outlets: 'Outlets', sections: 'Sections', bookers: 'Bookers' };
+        const rows = Object.entries(data.counts || {}).map(([key, count]) => `<tr><td>${esc(labels[key] || key)}</td><td class="right">${Number(count).toLocaleString()}</td><td class="right">${Number((data.conflicts || {})[key] || 0).toLocaleString()}</td></tr>`).join('');
+        box.innerHTML = `<div style="padding:12px;background:#f8fafc;border:1px solid #dbe3ee;border-radius:8px;">
+            <strong>Backup checked:</strong> ${esc(data.filename)}<br><span class="muted">${esc(data.policy)}</span>
+            <div class="tablewrap" style="margin-top:10px;"><table><thead><tr><th>Data</th><th class="right">In backup</th><th class="right">Name/key conflicts</th></tr></thead><tbody>${rows}</tbody></table></div>
+            <div class="actions" style="justify-content:flex-end;margin-top:10px;"><button class="primary" type="button" id="bkImportMerge">Create Safety Backup &amp; Merge Missing Data</button></div>
+        </div>`;
+        $('bkImportMerge').onclick = async () => {
+            const ok = await showAppConfirm({
+                title: 'Merge backup data?',
+                message: `Backup file: ${data.filename}\n\nExisting bills and matching master records will stay as they are. Only missing records will be added. A verified safety backup will be created before the merge.`,
+                confirmText: 'Create Backup & Merge',
+                cancelText: 'Go Back',
+                type: 'warning'
+            });
+            if (!ok) return;
+            const mergeBtn = $('bkImportMerge'); mergeBtn.disabled = true;
+            try {
+                const merged = await api('/api/backup/import/merge', { method: 'POST', body: JSON.stringify({ token: data.token }) });
+                const total = Object.values(merged.added || {}).reduce((sum, n) => sum + Number(n || 0), 0);
+                toast(`Merge complete: ${total.toLocaleString()} records added. Safety backup: ${merged.safety_backup}`);
+                box.style.display = 'none'; box.innerHTML = '';
+                $('bkImportFile').value = '';
+                await bkLoad(); await loadSettings();
+            } catch (e) { mergeBtn.disabled = false; toast(e.message); }
+        };
+    } catch (e) {
+        box.innerHTML = `<span class="bad">${esc(e.message)}</span>`;
+    } finally { btn.disabled = false; }
+};
+
+// 11. Native Unified EPR Recovery AutoPilot Controller (#autopilot)
+let apEntries = [];
+let apIsRunning = false;
+let apIsPaused = false;
+let apMockServerUp = false;
+let apLastEventId = null;
+let apPollTimer = null;
+let apPollBusy = false;
+
+window.apCall = async function(method, args = []) {
+    let r = await fetch('/api/autopilot/call/' + encodeURIComponent(method), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ args })
+    });
+    let d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error((d && d.detail) || `AutoPilot RPC error (${r.status})`);
+    return d;
+};
+
+window.apLog = function(msg, level = 'info') {
+    let tb = $('apTerminalBody');
+    if (!tb) return;
+    while (tb.children.length >= 800) tb.removeChild(tb.firstChild);
+    let div = document.createElement('div');
+    div.className = 'ap-log-line';
+    let t = new Date().toLocaleTimeString();
+    div.innerHTML = `<span class="ap-log-time">[${esc(t)}]</span><span class="ap-log-${esc(level)}">${esc(msg)}</span>`;
+    tb.appendChild(div);
+    apUpdateLogCount();
+    tb.scrollTop = tb.scrollHeight;
+};
+
+function apUpdateLogCount() {
+    let tb = $('apTerminalBody'), count = $('apLogCount');
+    if (!tb || !count) return;
+    let total = tb.querySelectorAll('.ap-log-line').length;
+    count.textContent = `${total} ${total === 1 ? 'log' : 'logs'}`;
+}
+
+function apSetLogsCollapsed(collapsed, persist = true) {
+    let panel = $('apTerminalPanel'), body = $('apTerminalBody'), btn = $('apBtnToggleLogs');
+    if (!panel || !body || !btn) return;
+    panel.classList.toggle('logs-collapsed', collapsed);
+    body.hidden = collapsed;
+    btn.textContent = collapsed ? 'Show Logs' : 'Hide Logs';
+    btn.setAttribute('aria-expanded', String(!collapsed));
+    if (persist) {
+        try { localStorage.setItem('wt-ap-logs-collapsed', collapsed ? '1' : '0'); } catch (e) {}
+    }
+}
+
+async function apCopyLogs() {
+    let tb = $('apTerminalBody');
+    if (!tb) return;
+    let content = Array.from(tb.querySelectorAll('.ap-log-line'))
+        .map(line => line.innerText.trim())
+        .filter(Boolean)
+        .join('\n');
+    if (!content) return toast('There are no logs to copy.');
+    try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(content);
+        } else {
+            throw new Error('Clipboard API unavailable');
+        }
+        toast('Automation logs copied to clipboard.');
+    } catch (e) {
+        let helper = document.createElement('textarea');
+        helper.value = content;
+        helper.setAttribute('readonly', '');
+        helper.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+        document.body.appendChild(helper);
+        helper.select();
+        let copied = false;
+        try { copied = document.execCommand('copy'); } catch (copyErr) {}
+        helper.remove();
+        toast(copied ? 'Automation logs copied to clipboard.' : 'Could not access the clipboard. Select and copy the log text manually.');
+    }
+}
+
+function apSetLocked(locked) {
+    ['apBtnStep1', 'apBtnStep2', 'apBtnClearCache', 'apBtnBrowse', 'apBtnLoadRecent',
+     'apBtnTemplate', 'apBtnAiHeader', 'apEnvSelect', 'apAmountColSelect',
+     'apSectionInput', 'apSpeedSelect'].forEach(id => {
+        if ($(id)) $(id).disabled = locked;
+    });
+}
+
+function apResetButtons() {
+    apIsRunning = false;
+    apIsPaused = false;
+    apSetLocked(false);
+    if ($('apBtnPause')) { $('apBtnPause').disabled = true; $('apBtnPause').textContent = 'Pause'; }
+    if ($('apBtnStop')) $('apBtnStop').disabled = true;
+}
+
+function apRenderQueue(entries) {
+    let tbody = $('apQueueBody');
+    if (!tbody) return;
+    if (!entries || !entries.length) {
+        tbody.innerHTML = '<tr><td colspan="4" class="muted" style="text-align:center;padding:28px;">No entries found in queue. Load a recovery Excel file or switch to Remaining (PKR).</td></tr>';
+        if ($('apKpiTotal')) $('apKpiTotal').textContent = '0';
+        if ($('apKpiProcessed')) $('apKpiProcessed').textContent = '0';
+        if ($('apKpiSuccess')) $('apKpiSuccess').textContent = '0';
+        if ($('apKpiFailed')) $('apKpiFailed').textContent = '0';
+        if ($('apKpiAmount')) $('apKpiAmount').textContent = 'PKR 0';
+        if ($('apProgressFill')) $('apProgressFill').style.width = '0%';
+        if ($('apProgressText')) $('apProgressText').textContent = '0%';
+        return;
+    }
+    let tot = 0;
+    tbody.innerHTML = entries.map((e, idx) => {
+        let amt = Number(e.amount || 0);
+        tot += amt;
+        return `<tr id="apRow-${idx + 1}">
+            <td style="text-align:center;color:var(--muted);font-weight:600;">#${idx + 1}</td>
+            <td><strong>${esc(e.shop_name || 'Unknown')}</strong></td>
+            <td class="right">PKR ${amt.toLocaleString()}</td>
+            <td style="text-align:center;"><span class="st st-pending">Ready</span></td>
+        </tr>`;
+    }).join('');
+    if ($('apKpiTotal')) $('apKpiTotal').textContent = String(entries.length);
+    if ($('apKpiProcessed')) $('apKpiProcessed').textContent = '0';
+    if ($('apKpiSuccess')) $('apKpiSuccess').textContent = '0';
+    if ($('apKpiFailed')) $('apKpiFailed').textContent = '0';
+    if ($('apKpiAmount')) $('apKpiAmount').textContent = 'PKR ' + tot.toLocaleString();
+    if ($('apProgressFill')) $('apProgressFill').style.width = '0%';
+    if ($('apProgressText')) $('apProgressText').textContent = '0%';
+}
+
+function apFilterQueue() {
+    let q = $('apShopSearch') ? $('apShopSearch').value.toLowerCase().trim() : '';
+    document.querySelectorAll('#apQueueBody tr').forEach(tr => {
+        tr.style.display = !q || tr.textContent.toLowerCase().includes(q) ? '' : 'none';
+    });
+}
+
+function apUpdateStatusBanner(state, message, url) {
+    let b = $('apStatusBanner'), dot = $('apStatusDot'), title = $('apStatusTitle'), det = $('apStatusDetail');
+    if (!b || !dot || !title || !det) return;
+    b.className = 'ap-status-banner';
+    dot.className = 'ap-status-dot';
+    if (state === 'waiting_login') {
+        b.classList.add('waiting'); dot.classList.add('waiting');
+        title.textContent = 'WAITING FOR SIGN-IN';
+        det.textContent = message || 'Please log in via the browser window';
+    } else if (state === 'ready_section') {
+        b.classList.add('ready'); dot.classList.add('ready');
+        title.textContent = 'READY ON TARGET SECTION';
+        det.textContent = message || url || 'Active section page ready';
+    } else if (state === 'running') {
+        b.classList.add('running'); dot.classList.add('running');
+        title.textContent = 'AUTOMATION ACTIVE';
+        det.textContent = message || 'Processing payments...';
+    } else if (state === 'logged_in') {
+        b.classList.add('ready'); dot.classList.add('ready');
+        title.textContent = 'SIGNED IN';
+        det.textContent = message || 'Navigate to section or click Step 2';
+    } else if (state === 'paused') {
+        b.classList.add('waiting'); dot.classList.add('waiting');
+        title.textContent = 'PAUSED';
+        det.textContent = message || 'Automation is paused';
+        apIsPaused = true;
+        if ($('apBtnPause')) $('apBtnPause').textContent = 'Resume';
+    } else {
+        dot.classList.add('idle');
+        title.textContent = 'BROWSER IDLE';
+        det.textContent = message || 'Click Step 1 to open browser & sign in.';
+    }
+}
+
+window.apApplyState = function(data) {
+    if (!data) return;
+    if ($('apFileDisplay')) $('apFileDisplay').textContent = data.filename ? `Active File: ${data.filename}` : 'No recovery workbook loaded yet.';
+    let meta = data.metadata || {};
+    if ($('apBadgeSection')) $('apBadgeSection').textContent = `Section: ${meta.section_name || 'None'}`;
+    if ($('apBadgeSales')) $('apBadgeSales').textContent = `Salesperson: ${meta.salesperson || 'None'}`;
+    if ($('apBadgeShops')) $('apBadgeShops').textContent = `Total Shops: ${meta.total_shops_reported || (data.entries ? data.entries.length : 0)}`;
+    if ($('apBadgeDate')) $('apBadgeDate').textContent = `Date: ${meta.report_date || 'None'}`;
+    if (meta.suggested_section_id && $('apSectionInput')) $('apSectionInput').value = meta.suggested_section_id;
+
+    let colSel = $('apAmountColSelect');
+    let curVal = data.selected_column || 'Payments (PKR)';
+    if (colSel && data.available_columns && data.available_columns.length) {
+        colSel.innerHTML = data.available_columns.map(col =>
+            `<option value="${esc(col)}" ${col === curVal ? 'selected' : ''}>Column: ${esc(col)}${col === 'Payments (PKR)' ? ' [Default]' : ''}</option>`
+        ).join('');
+    }
+    apEntries = data.entries || [];
+    apRenderQueue(apEntries);
+    apFilterQueue();
+
+    if ($('apColAlertBanner')) {
+        $('apColAlertBanner').style.display = (curVal.includes('Payment') && apEntries.length === 0 && data.file_path) ? 'flex' : 'none';
+    }
+    if ($('apCheckpointBanner')) {
+        if (data.checkpoint && data.checkpoint.completed_count > 0) {
+            $('apCheckpointBanner').style.display = 'flex';
+            $('apCheckpointText').textContent = `Saved Checkpoint: ${data.checkpoint.completed_count} of ${data.checkpoint.total_shops} shops recorded (${data.checkpoint.last_updated || 'recent'}).`;
+        } else {
+            $('apCheckpointBanner').style.display = 'none';
+        }
+    }
+    if (data.dynamic_prompt && $('apPromptViewer')) $('apPromptViewer').textContent = data.dynamic_prompt;
+    if (data.browser_state) apUpdateStatusBanner(data.browser_state, data.status_message, data.active_url);
+};
+
+async function apRefreshRecentFiles() {
+    let sel = $('apRecentSelect');
+    if (!sel) return;
+    try {
+        let rows = await api('/api/recovery/history');
+        let cur = sel.value;
+        sel.innerHTML = '<option value="">— Quick-Load Formatted Recovery Report —</option>' +
+            (rows || []).map(r => `<option value="${esc(r.path)}">${esc(r.name)} (${esc(r.mtime)})</option>`).join('');
+        if (cur) sel.value = cur;
+    } catch (e) {}
+}
+
+function apHandleEvent(e) {
+    if (e.type === 'log') apLog(e.message, e.level);
+    else if (e.type === 'state') apUpdateStatusBanner(e.state, e.message, e.url);
+    else if (e.type === 'progress') {
+        let cur = +e.current || 0, tot = Math.max(1, +e.total || 1);
+        if ($('apKpiProcessed')) $('apKpiProcessed').textContent = String(cur);
+        let pct = Math.round((cur / tot) * 100);
+        if ($('apProgressFill')) $('apProgressFill').style.width = pct + '%';
+        if ($('apProgressText')) $('apProgressText').textContent = pct + '%';
+        if (e.status === 'SUCCESS') {
+            if ($('apKpiSuccess')) $('apKpiSuccess').textContent = String((parseInt($('apKpiSuccess').textContent) || 0) + 1);
+        } else {
+            if ($('apKpiFailed')) $('apKpiFailed').textContent = String((parseInt($('apKpiFailed').textContent) || 0) + 1);
+        }
+        let row = $('apRow-' + cur);
+        if (row) {
+            let stSpan = row.querySelector('.st');
+            if (stSpan) {
+                stSpan.className = e.status === 'SUCCESS' ? 'st st-delivered' : 'st st-cancelled';
+                stSpan.textContent = e.status === 'SUCCESS' ? 'Done' : e.status;
+            }
+        }
+    } else if (e.type === 'finished') {
+        apResetButtons();
+        apLog('Automation finished. Audit report: ' + e.path, 'success');
+        toast('AutoPilot finished! Audit report saved.');
+    }
+}
+
+async function apPollEvents() {
+    if (apPollBusy) return;
+    let tabActive = $('autopilot') && $('autopilot').classList.contains('show');
+    if (!tabActive && !apIsRunning) return;
+    apPollBusy = true;
+    try {
+        let d = await api('/api/autopilot/events?since=' + (apLastEventId === null ? 1000000000 : apLastEventId));
+        apLastEventId = d.last_id;
+        (d.events || []).forEach(apHandleEvent);
+    } catch (e) {}
+    apPollBusy = false;
+}
+
+window.apOnTabEnter = async function() {
+    apRefreshRecentFiles();
+    try {
+        let st = await apCall('get_current_state', []);
+        apApplyState(st);
+    } catch (e) {}
+    if (!apPollTimer) {
+        apPollEvents();
+        apPollTimer = setInterval(apPollEvents, 700);
+    }
+};
+
+// AutoPilot Controls Bindings
+if ($('apShopSearch')) $('apShopSearch').oninput = apFilterQueue;
+if ($('apBtnClearLogs')) $('apBtnClearLogs').onclick = () => {
+    if ($('apTerminalBody')) $('apTerminalBody').innerHTML = '';
+    apUpdateLogCount();
+};
+if ($('apBtnCopyLogs')) $('apBtnCopyLogs').onclick = apCopyLogs;
+if ($('apBtnToggleLogs')) $('apBtnToggleLogs').onclick = () => {
+    let body = $('apTerminalBody');
+    apSetLogsCollapsed(body ? !body.hidden : false);
+};
+try { apSetLogsCollapsed(localStorage.getItem('wt-ap-logs-collapsed') === '1', false); } catch (e) {}
+apUpdateLogCount();
+if ($('apBtnLoadRecent')) $('apBtnLoadRecent').onclick = async () => {
+    let path = $('apRecentSelect') ? $('apRecentSelect').value : '';
+    if (!path) return toast('Select a formatted report first.');
+    try {
+        let res = await apCall('load_file', [path]);
+        if (res && res.success) { apApplyState(res.data); apLog('Loaded: ' + res.data.filename, 'success'); toast('Report loaded.'); }
+        else toast(res.error || 'Load failed');
+    } catch (e) { toast(e.message); }
+};
+if ($('apBtnBrowse')) $('apBtnBrowse').onclick = async () => {
+    if (apIsRunning) return;
+    try {
+        apLog('Opening Excel file picker...', 'info');
+        let res = await apCall('browse_file', []);
+        if (res && res.success) { apApplyState(res.data); apLog(`Loaded: ${res.data.filename} (${res.data.entries.length} entries)`, 'success'); toast('Loaded: ' + res.data.filename); }
+        else if (res && res.error) toast(res.error);
+    } catch (e) { toast(e.message); }
+};
+if ($('apBtnTemplate')) $('apBtnTemplate').onclick = async () => {
+    if (apIsRunning) return;
+    try {
+        let res = await apCall('create_sample_template', []);
+        if (res && res.success) { apApplyState(res.data); toast('Sample template created & loaded.'); }
+    } catch (e) { toast(e.message); }
+};
+if ($('apAmountColSelect')) $('apAmountColSelect').onchange = async () => {
+    if (apIsRunning) return;
+    try {
+        let res = await apCall('change_amount_column', [$('apAmountColSelect').value]);
+        if (res && res.success) apApplyState(res.data);
+    } catch (e) { toast(e.message); }
+};
+if ($('apBtnSwitchRemaining')) $('apBtnSwitchRemaining').onclick = async () => {
+    if (apIsRunning || !$('apAmountColSelect')) return;
+    let opt = [...$('apAmountColSelect').options].find(o => o.value.includes('Remaining'));
+    if (opt) { $('apAmountColSelect').value = opt.value; $('apAmountColSelect').onchange(); }
+};
+if ($('apBtnServerToggle')) $('apBtnServerToggle').onclick = async function() {
+    if (apMockServerUp) return toast('Test Simulator is already running on 127.0.0.1:5000');
+    this.textContent = 'Starting...';
+    try {
+        let res = await apCall('start_mock_server', []);
+        if (res && res.success) {
+            apMockServerUp = true;
+            this.textContent = '✓ Test Server Active (5000)';
+            this.classList.add('btn-green');
+            apLog('Test Simulator running at http://127.0.0.1:5000', 'success');
+            toast('Test Simulator started on port 5000.');
+        }
+    } catch (e) { this.textContent = '▶ Start Test Server'; toast(e.message); }
+};
+if ($('apBtnStep1')) $('apBtnStep1').onclick = async function() {
+    if (apIsRunning) return;
+    this.disabled = true;
+    try {
+        apLog('Launching browser for sign-in...', 'info');
+        await apCall('open_browser', [$('apEnvSelect').value, $('apSectionInput').value]);
+    } catch (e) { toast(e.message); }
+    setTimeout(() => { if (!apIsRunning) this.disabled = false; }, 1200);
+};
+async function apRunBatch(modeMethod) {
+    if (apIsRunning) return;
+    if (!apEntries.length) return toast('Queue is empty. Load a recovery file or select a populated amount column.');
+    let env = $('apEnvSelect').value, sec = $('apSectionInput').value, delay = parseFloat($('apSpeedSelect').value), col = $('apAmountColSelect').value;
+    apIsRunning = true;
+    apSetLocked(true);
+    if ($('apBtnPause')) $('apBtnPause').disabled = false;
+    if ($('apBtnStop')) $('apBtnStop').disabled = false;
+    if ($('apCheckpointBanner')) $('apCheckpointBanner').style.display = 'none';
+    if (modeMethod !== 'resume_automation') apRenderQueue(apEntries);
+    try {
+        let res = await apCall(modeMethod, [env, sec, delay, col]);
+        if (res && res.success === false) { toast(res.error || 'Could not start automation'); apResetButtons(); }
+    } catch (e) { apLog('Start error: ' + e.message, 'error'); apResetButtons(); }
+}
+if ($('apBtnStep2')) $('apBtnStep2').onclick = () => apRunBatch('start_automation');
+if ($('apBtnResume')) $('apBtnResume').onclick = () => apRunBatch('resume_automation');
+if ($('apBtnRestart')) $('apBtnRestart').onclick = async () => {
+    let ok = await showAppConfirm({
+        title: 'Restart Batch from Zero?',
+        message: 'Clear saved checkpoint progress and re-enter payments for ALL shops from #1?',
+        confirmText: 'Restart from Zero',
+        cancelText: 'Cancel',
+        type: 'warning'
+    });
+    if (ok) apRunBatch('restart_automation');
+};
+if ($('apBtnDiscardCp')) $('apBtnDiscardCp').onclick = async () => {
+    try {
+        await apCall('discard_checkpoint', []);
+        if ($('apCheckpointBanner')) $('apCheckpointBanner').style.display = 'none';
+        toast('Checkpoint dismissed.');
+    } catch (e) { toast(e.message); }
+};
+if ($('apBtnPause')) $('apBtnPause').onclick = async () => {
+    try {
+        let res = await apCall('toggle_pause', []);
+        apIsPaused = (res && typeof res.paused === 'boolean') ? res.paused : !apIsPaused;
+        $('apBtnPause').textContent = apIsPaused ? 'Resume' : 'Pause';
+        apLog(apIsPaused ? 'Automation paused.' : 'Automation resumed.', 'warning');
+    } catch (e) { toast(e.message); }
+};
+if ($('apBtnStop')) $('apBtnStop').onclick = async () => {
+    try {
+        await apCall('stop_automation', []);
+        apResetButtons();
+        apLog('Automation stopped by operator.', 'warning');
+        apOnTabEnter();
+    } catch (e) { toast(e.message); }
+};
+if ($('apBtnClearCache')) $('apBtnClearCache').onclick = async () => {
+    try {
+        let r = await apCall('clear_browser_cache', []);
+        apLog((r && r.success === false) ? (r.error || 'Could not clear cache.') : 'Browser cache cleared for fresh login.', 'info');
+    } catch (e) { toast(e.message); }
+};
+if ($('apBtnSigninHist')) $('apBtnSigninHist').onclick = async () => {
+    try {
+        let r = await apCall('get_signin_history', []);
+        let list = (r && r.logins) || [];
+        if (!list.length) return toast('No remembered sign-in emails yet.');
+        list.forEach(i => apLog(`Remembered Sign-In: ${i.email} (${i.count || 1}x)`, 'info'));
+        let ok = await showAppConfirm({
+            title: 'Remembered Sign-In History',
+            message: `Saved login(s):\n${list.map(i => '• ' + i.email).join('\n')}\n\nClear saved sign-in history?`,
+            confirmText: 'Clear History',
+            cancelText: 'Keep',
+            type: 'warning'
+        });
+        if (ok) {
+            await apCall('forget_signin_history', []);
+            toast('Sign-in history cleared.');
+        }
+    } catch (e) { toast(e.message); }
+};
+if ($('apBtnExportAudit')) $('apBtnExportAudit').onclick = async () => {
+    try {
+        let res = await apCall('export_audit_report', []);
+        if (res && res.path) { apLog('Audit exported: ' + res.path, 'success'); toast('Audit Excel exported!'); }
+        else toast('No audit records generated yet.');
+    } catch (e) { toast(e.message); }
+};
+
+// AI Copilot Modal
+function openApAiModal(tabNum = 1) {
+    if (apIsRunning || !$('apAiModal')) return;
+    $('apAiModal').classList.add('open');
+    if ($('apAiTab1Btn')) $('apAiTab1Btn').classList.toggle('active', tabNum === 1);
+    if ($('apAiTab2Btn')) $('apAiTab2Btn').classList.toggle('active', tabNum === 2);
+    if ($('apAiTab1')) $('apAiTab1').style.display = tabNum === 1 ? 'grid' : 'none';
+    if ($('apAiTab2')) $('apAiTab2').style.display = tabNum === 2 ? 'grid' : 'none';
+}
+if ($('apBtnAiHeader')) $('apBtnAiHeader').onclick = () => openApAiModal(1);
+if ($('apBtnAlertAi')) $('apBtnAlertAi').onclick = () => openApAiModal(1);
+if ($('apAiTab1Btn')) $('apAiTab1Btn').onclick = () => openApAiModal(1);
+if ($('apAiTab2Btn')) $('apAiTab2Btn').onclick = () => openApAiModal(2);
+if ($('apBtnCopyPrompt')) $('apBtnCopyPrompt').onclick = () => {
+    let txt = $('apPromptViewer') ? $('apPromptViewer').textContent : '';
+    if (!txt) return;
+    navigator.clipboard.writeText(txt).then(() => {
+        if ($('apCopyStatus')) { $('apCopyStatus').textContent = '✓ Copied to clipboard!'; setTimeout(() => $('apCopyStatus').textContent = '', 3000); }
+        toast('AI prompt copied to clipboard.');
+    });
+};
+if ($('apBtnApplyAi')) $('apBtnApplyAi').onclick = async () => {
+    let raw = $('apAiResponseInput') ? $('apAiResponseInput').value.trim() : '';
+    if (!raw) return toast('Paste the AI JSON response first.');
+    try {
+        let res = await apCall('apply_ai_payments', [raw]);
+        if (res && res.success) {
+            apApplyState(res.data);
+            closeModal('apAiModal');
+            toast(`Updated ${res.matched_count} shop payment(s)!`);
+            apLog(`AI Copilot applied ${res.matched_count} entries (PKR ${Number(res.total_amount || 0).toLocaleString()}).`, 'success');
+        } else {
+            toast('AI Fill failed: ' + (res.error || 'Invalid data'));
+        }
+    } catch (e) { toast(e.message); }
+};
+

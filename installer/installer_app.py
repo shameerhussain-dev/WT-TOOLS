@@ -44,7 +44,7 @@ except ImportError:
 APP_NAME = "WT Tools"
 APP_DISPLAY_NAME = "WT Tools - Business Suite"
 APP_PUBLISHER = "Waseem Traders Tanda"
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.3.1"
 APP_PHONE = "0533586756"
 UNINSTALL_REG_SUBKEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\WT_Tools"
 WEBVIEW2_GUID = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"

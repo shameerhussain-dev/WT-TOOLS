@@ -8,3 +8,6 @@ reportlab>=4.0
 pillow>=10.0
 arabic-reshaper>=3.0
 python-bidi>=0.4
+playwright>=1.40
+flask>=3.0
+werkzeug>=3.0
