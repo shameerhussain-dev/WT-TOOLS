@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>WT Tools</title>
     <link rel="stylesheet" href="/static/style.css?v=34">
-    <link rel="stylesheet" href="/static/style.css?v=35">
+    <link rel="stylesheet" href="/static/style.css?v=37">
     <link rel="icon" type="image/x-icon" href="/static/app_icon.ico">
 </head>
 
@@ -1283,7 +1283,7 @@
                                     <polyline points="7 10 12 15 17 10"></polyline>
                                     <line x1="12" y1="15" x2="12" y2="3"></line>
                                 </svg>
-                                Download Sample Template (.xlsx)
+                                Save Sample Template (.xlsx)
                             </button>
                         </div>
 
@@ -1633,9 +1633,7 @@
                                     automatically to Product Edit and Tonnage Reports.</p>
                             </div>
                         </div>
-                        <div class="sbar"><button class="secondary" type="button" id="pkXlsx">Download Excel (Fill &
-                                Re-Import)</button><button class="secondary" type="button" id="pkCsv">Download
-                                CSV</button><input type="file" id="pkFile" accept=".xlsx,.csv,.txt"><button
+                        <div class="sbar"><button class="secondary" type="button" id="pkXlsx">Save Excel (Fill & Re-Import)</button><button class="secondary" type="button" id="pkCsv">Save CSV</button><input type="file" id="pkFile" accept=".xlsx,.csv,.txt"><button
                                 class="primary" type="button" id="pkImport">Import Filled File</button></div>
                         <div class="pkmsg" id="pkMsg"></div>
                         <h4 style="margin:14px 0 6px" id="pkTitle">SKUs Missing Pack Size</h4>
@@ -1761,9 +1759,10 @@
                             <label>To Date <input type="date" id="repEnd"></label>
                             <label style="flex:1.4;">Filter Customer <input id="repCustomer"
                                     placeholder="Customer name"></label>
-                            <button class="primary" id="showCustReport" style="height:38px;">Generate Report</button>
-                            <button class="secondary" id="clearRep" style="height:38px;">Clear</button>
+                            <button class="primary" type="button" id="showCustReport" style="height:38px;">Generate Report</button>
+                            <button class="secondary" type="button" id="clearRep" style="height:38px;">Clear</button>
                         </div>
+                        <div id="repStatusSummary" class="report-summary-strip" style="display:none;"></div>
                         <div class="tablewrap">
                             <table>
                                 <thead>
@@ -1818,10 +1817,9 @@
                                 placeholder="Customer name (optional)"><button class="primary" type="button"
                                 id="tnShow">Show Report</button><button class="secondary" type="button"
                                 id="tnClear">Clear Filter</button></div>
-                        <div class="sbar"><button class="secondary" type="button" data-tn="xlsx">Download
-                                Excel</button><button class="secondary" type="button" data-tn="csv">Download
-                                CSV</button><button class="secondary" type="button" data-tn="pdf">Download PDF</button>
+                        <div class="sbar"><button class="secondary" type="button" data-tn="xlsx">Save Excel</button><button class="secondary" type="button" data-tn="csv">Save CSV</button><button class="secondary" type="button" data-tn="pdf">Save PDF</button>
                         </div>
+                        <div id="tnStatusSummary" class="report-summary-strip" style="display:none;"></div>
                         <div id="tnWarn"
                             style="display:none;background:#fff7e0;border:1px solid #f0c36d;color:#7a5200;padding:10px 14px;border-radius:8px;margin-bottom:12px;line-height:1.6">
                         </div>
@@ -2097,8 +2095,13 @@
 
                         </div>
 
-                        <button type="button" class="btn-purple ap-ai-btn" id="apBtnAiHeader">✨ AI Handwriting
-                            Copilot</button>
+                        <button type="button" class="btn-purple ap-ai-btn" id="apBtnAiHeader">
+                            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"></path>
+                                <path d="M5 19l.9 2.1L8 22l-2.1.9L5 25l-.9-2.1L2 22l2.1-.9z" transform="translate(0 -3)"></path>
+                            </svg>
+                            AI Handwriting Copilot
+                        </button>
 
                     </div>
 
@@ -2116,7 +2119,12 @@
 
                         </select>
 
-                        <button type="button" class="secondary" id="apBtnServerToggle">▶ Start Test Server</button>
+                        <button type="button" class="secondary" id="apBtnServerToggle">
+                            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <polygon points="6 4 20 12 6 20 6 4"></polygon>
+                            </svg>
+                            Start Test Server
+                        </button>
 
                     </div>
 
@@ -2132,11 +2140,22 @@
 
                         <div class="ap-top-file-actions">
 
-                            <button type="button" class="primary" id="apBtnLoadRecent">Load Selected</button>
+                            <button type="button" class="secondary" id="apBtnBrowse">
+                                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+                                </svg>
+                                Browse Excel...
+                            </button>
 
-                            <button type="button" class="secondary" id="apBtnBrowse">Browse Excel...</button>
-
-                            <button type="button" class="secondary" id="apBtnTemplate">Create Template</button>
+                            <button type="button" class="secondary" id="apBtnTemplate">
+                                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                                    <polyline points="14 2 14 8 20 8"></polyline>
+                                    <line x1="12" y1="18" x2="12" y2="12"></line>
+                                    <line x1="9" y1="15" x2="15" y2="15"></line>
+                                </svg>
+                                Create Template
+                            </button>
 
                         </div>
 
@@ -2182,7 +2201,12 @@
                             or switch to Remaining (PKR) for testing.</p>
                     </div>
                     <div style="display:flex;gap:8px;">
-                        <button type="button" class="btn-purple" id="apBtnAlertAi">✨ Fill with AI</button>
+                        <button type="button" class="btn-purple" id="apBtnAlertAi">
+                            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"></path>
+                            </svg>
+                            Fill with AI
+                        </button>
                         <button type="button" class="secondary" id="apBtnSwitchRemaining">Use Remaining (PKR)</button>
                     </div>
                 </div>
@@ -2194,9 +2218,19 @@
                         <p id="apCheckpointText" style="margin:2px 0 0;color:#1d4ed8;">Unfinished batch detected.</p>
                     </div>
                     <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                        <button type="button" class="btn-green" id="apBtnResume">▶ Resume Batch</button>
-                        <button type="button" class="secondary" id="apBtnRestart" style="color:#b45309;">↺ Restart from
-                            Zero</button>
+                        <button type="button" class="btn-green" id="apBtnResume">
+                            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <polygon points="6 4 20 12 6 20 6 4"></polygon>
+                            </svg>
+                            Resume Batch
+                        </button>
+                        <button type="button" class="secondary" id="apBtnRestart" style="color:#b45309;">
+                            <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <polyline points="1 4 1 10 7 10"></polyline>
+                                <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"></path>
+                            </svg>
+                            Restart from Zero
+                        </button>
                         <button type="button" class="secondary" id="apBtnDiscardCp">Dismiss</button>
                     </div>
                 </div>
@@ -2282,10 +2316,21 @@
                         </div>
 
                         <div style="display:grid;gap:8px;margin-top:4px;">
-                            <button type="button" class="primary" id="apBtnStep1" style="padding:10px;">Step 1: Open
-                                Browser & Sign In</button>
+                            <button type="button" class="primary" id="apBtnStep1" style="padding:10px;">
+                                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <circle cx="12" cy="12" r="10"></circle>
+                                    <line x1="2" y1="12" x2="22" y2="12"></line>
+                                    <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+                                </svg>
+                                Step 1: Open Browser &amp; Sign In
+                            </button>
                             <button type="button" class="btn-green" id="apBtnStep2"
-                                style="padding:11px;font-weight:700;">Step 2: Start Automation on Active Page</button>
+                                style="padding:11px;font-weight:700;">
+                                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+                                </svg>
+                                Step 2: Start Automation on Active Page
+                            </button>
                             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
                                 <button type="button" class="secondary" id="apBtnPause" disabled>Pause</button>
                                 <button type="button" class="secondary" id="apBtnStop" disabled
@@ -2293,11 +2338,31 @@
                             </div>
                             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
                                 <button type="button" class="secondary" id="apBtnClearCache"
-                                    style="font-size:12px;">Clear Cache</button>
+                                    style="font-size:12px;">
+                                    <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <polyline points="23 4 23 10 17 10"></polyline>
+                                        <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+                                    </svg>
+                                    Clear Cache
+                                </button>
                                 <button type="button" class="secondary" id="apBtnSigninHist"
-                                    style="font-size:12px;">Sign-in History</button>
+                                    style="font-size:12px;">
+                                    <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                                        <circle cx="12" cy="7" r="4"></circle>
+                                    </svg>
+                                    Sign-in History
+                                </button>
                             </div>
-                            <button type="button" class="secondary" id="apBtnExportAudit">Export Audit Excel</button>
+                            <button type="button" class="secondary" id="apBtnExportAudit">
+                                <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                                    <polyline points="14 2 14 8 20 8"></polyline>
+                                    <line x1="16" y1="13" x2="8" y2="13"></line>
+                                    <line x1="16" y1="17" x2="8" y2="17"></line>
+                                </svg>
+                                Export Audit Excel
+                            </button>
                         </div>
                     </div>
                 </div>
@@ -3127,7 +3192,7 @@
                                         <th>Backup Timestamp</th>
                                         <th>Type</th>
                                         <th class="right">File Size</th>
-                                        <th class="right">Download</th>
+                                        <th class="right">Save Copy</th>
                                     </tr>
                                 </thead>
                                 <tbody id="bkRows">
@@ -3143,9 +3208,7 @@
                                     <h4>Load a backup</h4>
                                 </div><span class="bk-lock-chip">Preview before merging</span>
                             </div>
-                            <p class="muted bk-import-copy">Review the backup contents and conflicts before merging.
-                                Existing records are kept when keys match; only missing records are added. A verified
-                                safety backup is created before the merge.</p>
+                            <p class="muted bk-import-copy">Review the backup contents and conflicts before merging. Choose either Keep Existing (add missing only) or Outer Merge (update matching conflicts from backup while preserving live-only records). A verified safety backup is created first.</p>
                             <div class="bk-import-controls">
                                 <input type="file" id="bkImportFile"
                                     accept=".db,.sqlite,.sqlite3,application/x-sqlite3">
@@ -3193,7 +3256,7 @@
                         <div class="adv-info-grid">
                             <div class="adv-info-card">
                                 <span class="muted">Application Version</span>
-                                <strong id="advAppVersion">v1.3.0</strong>
+                                <strong id="advAppVersion">v1.3.3</strong>
                             </div>
                             <div class="adv-info-card">
                                 <span class="muted">Database Engine</span>
@@ -3538,7 +3601,7 @@
     </aside>
 
     <div id="toast" class="toast"></div>
-    <script src="/static/app.js?v=35"></script>
+    <script src="/static/app.js?v=39"></script>
     <datalist id="companyOptions"></datalist>
     <datalist id="sectionOptions"></datalist>
 </body>

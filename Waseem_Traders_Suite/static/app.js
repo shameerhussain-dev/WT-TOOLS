@@ -14,6 +14,22 @@ async function api(url, opts) {
     return d;
 }
 
+async function nativeSaveFile(btn, endpoint, payload = {}, okLabel = 'File saved') {
+    if (btn) btn.disabled = true;
+    try {
+        let res = await api(endpoint, { method: 'POST', body: JSON.stringify(payload || {}) });
+        if (res && res.cancelled) return res;
+        let name = (res && res.path) ? String(res.path).split(/[/\\]/).pop() : '';
+        toast(name ? `${okLabel}: ${name}` : okLabel);
+        return res;
+    } catch (e) {
+        toast('Save error: ' + e.message);
+        return null;
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
 function toast(s) {
     let t = $('toast');
     if (!t) return;
@@ -522,7 +538,7 @@ function showTab(t) {
     }
 }
 
-window.openReportsTonnageTab = function() {
+window.openReportsTonnageTab = function () {
     showTab('reports');
     let btn = document.querySelector('#reports .sub-nav-btn[data-report-sub="subTonnageReport"]');
     if (btn) btn.click();
@@ -1081,7 +1097,7 @@ function initCustomerProgressiveSearch() {
                     renderDropdown(outlets, q);
                     return;
                 }
-            } catch (err) {}
+            } catch (err) { }
             let qLower = q.toLowerCase();
             let matches = customerSuggestionsList.filter(c =>
                 c.name.toLowerCase().includes(qLower) || (c.address && c.address.toLowerCase().includes(qLower))
@@ -2365,14 +2381,14 @@ const REP_GROUP_PLURALS = {
     section: 'sections'
 };
 
-async function loadCustomerReport() {
-    let s = $('repStart').value, e = $('repEnd').value;
+async function loadCustomerReport(notify = false) {
+    let s = $('repStart') ? $('repStart').value : '', e = $('repEnd') ? $('repEnd').value : '';
     if (s && e && s > e) return toast('Start date cannot be after end date.');
     let group = $('repGroup') ? $('repGroup').value : 'customer';
     let p = new URLSearchParams({ group });
     if (s) p.set('start', s);
     if (e) p.set('end', e);
-    let q = $('repCustomer').value.trim();
+    let q = $('repCustomer') ? $('repCustomer').value.trim() : '';
     if (q) p.set('q', q);
     if ($('repCompany') && $('repCompany').value) p.set('company', $('repCompany').value);
     if ($('repBooker') && $('repBooker').value) p.set('booker', $('repBooker').value);
@@ -2380,22 +2396,52 @@ async function loadCustomerReport() {
 
     if ($('repGroupColHeader')) $('repGroupColHeader').textContent = REP_GROUP_LABELS[group] || 'Customer Name';
 
+    const btn = $('showCustReport');
+    const tbody = $('custReportRows');
+    const summaryEl = $('repStatusSummary');
+    if (btn) { btn.disabled = true; btn.textContent = 'Generating...'; }
+    if (tbody) tbody.classList.add('is-loading-table');
+    if (summaryEl && notify) {
+        summaryEl.style.display = 'flex';
+        summaryEl.innerHTML = '<span class="muted">Generating report...</span>';
+    }
+
     try {
         let d = await api('/api/reports/customer-sales?' + p);
         custReport = d;
-        $('custReportRows').innerHTML = d.rows.map((x, i) => `
-            <tr>
-                <td>${i + 1}</td>
-                <td>${esc(x.customer)}</td>
-                <td class="right">${x.bills}</td>
-                <td class="right">${money(x.total_sales)}</td>
-                <td class="right">${x.share_pct}%</td>
-                <td>${esc(x.last_bill_date)}</td>
-            </tr>
-        `).join('') || '<tr><td colspan="6" class="muted">No records found for this filter.</td></tr>';
+        if (tbody) {
+            tbody.innerHTML = d.rows.map((x, i) => `
+                <tr>
+                    <td>${i + 1}</td>
+                    <td>${esc(x.customer)}</td>
+                    <td class="right">${x.bills}</td>
+                    <td class="right">${money(x.total_sales)}</td>
+                    <td class="right">${x.share_pct}%</td>
+                    <td>${esc(x.last_bill_date)}</td>
+                </tr>
+            `).join('') || '<tr><td colspan="6" class="muted">No records found for this filter.</td></tr>';
+        }
         let plural = REP_GROUP_PLURALS[group] || 'items';
-        $('custReportFoot').innerHTML = d.rows.length ? `<tr><th colspan="2">Total (${d.customers} ${plural})</th><th class="right">${d.bills}</th><th class="right">${money(d.grand_total)}</th><th colspan="2"></th></tr>` : '';
-    } catch (x) { toast(x.message); }
+        if ($('custReportFoot')) {
+            $('custReportFoot').innerHTML = d.rows.length ? `<tr><th colspan="2">Total (${d.customers} ${plural})</th><th class="right">${d.bills}</th><th class="right">${money(d.grand_total)}</th><th colspan="2"></th></tr>` : '';
+        }
+        if (summaryEl) {
+            summaryEl.style.display = 'flex';
+            summaryEl.innerHTML = d.rows.length
+                ? `<span>Showing <b>${Number(d.customers).toLocaleString()}</b> ${esc(plural)} · <b>${Number(d.bills).toLocaleString()}</b> bills</span><span>Total Sales: <b>${money(d.grand_total)}</b></span>`
+                : '<span class="muted">No records match the current filters.</span>';
+        }
+        if (notify) {
+            toast(d.rows.length
+                ? `Report generated: ${Number(d.customers).toLocaleString()} ${plural} · ${money(d.grand_total)}`
+                : 'No records matched the selected filters.');
+        }
+    } catch (x) {
+        toast(x.message);
+    } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Generate Report'; }
+        if (tbody) tbody.classList.remove('is-loading-table');
+    }
 }
 
 async function exportCustomerSalesCsv() {
@@ -2420,7 +2466,7 @@ async function exportCustomerSalesCsv() {
     }
 }
 
-if ($('showCustReport')) $('showCustReport').onclick = loadCustomerReport;
+if ($('showCustReport')) $('showCustReport').onclick = () => loadCustomerReport(true);
 if ($('clearRep')) $('clearRep').onclick = () => {
     $('repStart').value = '';
     $('repEnd').value = '';
@@ -2430,10 +2476,12 @@ if ($('clearRep')) $('clearRep').onclick = () => {
     if ($('repBooker')) $('repBooker').value = '';
     fillCascadingSections('rep');
     if ($('repSection')) $('repSection').value = '';
-    loadCustomerReport();
+    loadCustomerReport(true);
 };
 if ($('csvCustReport')) $('csvCustReport').onclick = exportCustomerSalesCsv;
-if ($('repCustomer')) $('repCustomer').onkeydown = e => { if (e.key === 'Enter') loadCustomerReport(); };
+['repCustomer', 'repStart', 'repEnd'].forEach(id => {
+    if ($(id)) $(id).onkeydown = e => { if (e.key === 'Enter') loadCustomerReport(true); };
+});
 
 // =============================================================================
 // SALESMAN RECOVERY FORMATOR MODULE
@@ -2552,7 +2600,7 @@ async function loadRecentRecoveryReports() {
                     <td>${r.mtime}</td>
                     <td class="right" style="white-space:nowrap;">
                         <button class="view" onclick="openFile('${encodeURIComponent(r.path)}')">Open Excel</button>
-                        <button class="btn-purple" style="padding:5px 10px;font-size:11.5px;margin-left:4px;" onclick="openReportInAutoPilot('${encodeURIComponent(r.path)}')">⚡ AutoPilot</button>
+                        <button class="btn-purple" style="padding:5px 10px;font-size:11.5px;margin-left:4px;display:inline-flex;align-items:center;gap:4px;" onclick="openReportInAutoPilot('${encodeURIComponent(r.path)}')"><svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>AutoPilot</button>
                         <button class="secondary" style="padding:5px 10px;font-size:11.5px;margin-left:4px;" onclick="openFolder()">Folder</button>
                     </td>
                 </tr>
@@ -2793,8 +2841,10 @@ async function loadSettings() {
 
         // Urdu toggle, App Top Header toggle, Advanced settings & Master storage dir
 
-        if ($('setShowUrdu')) $('setShowUrdu').checked = Boolean(s.show_urdu);
-        const showInvHdr = s.show_invoice_header !== false && !(s.business && s.business.show_invoice_header === 'false');
+        if ($('setShowUrdu')) $('setShowUrdu').checked = Boolean(s.show_urdu);
+
+        const showInvHdr = s.show_invoice_header !== false && !(s.business && s.business.show_invoice_header === 'false');
+
         if ($('setShowInvoiceHeader')) $('setShowInvoiceHeader').checked = showInvHdr;
 
         const showHdr = s.show_app_header !== false && !(s.business && s.business.show_app_header === 'false');
@@ -2898,7 +2948,8 @@ if ($('btnPreviewThermalRoll')) $('btnPreviewThermalRoll').onclick = async () =>
     let t = Math.max(0, Math.min(15, Number($('setThermalTopMarginMm') ? $('setThermalTopMarginMm').value : 0) || 0));
     try {
         toast(`Generating ${w}mm Thermal Roll preview (top margin ${t}mm)...`);
-        let showHdr = $('setShowInvoiceHeader') ? ($('setShowInvoiceHeader').checked ? 'true' : 'false') : 'true';
+        let showHdr = $('setShowInvoiceHeader') ? ($('setShowInvoiceHeader').checked ? 'true' : 'false') : 'true';
+
         let res = await api(`/api/settings/invoice-template-preview?template=thermal&roll_mm=${encodeURIComponent(w)}&top_margin_mm=${encodeURIComponent(t)}&show_header=${showHdr}`);
         if (res && res.ok) {
             toast(`Thermal roll preview opened (${w}mm): ${res.file_path.split('\\').pop()}`);
@@ -2920,7 +2971,8 @@ if ($('btnPreviewActiveTemplate')) $('btnPreviewActiveTemplate').onclick = async
             let t = Math.max(0, Math.min(15, Number($('setThermalTopMarginMm') ? $('setThermalTopMarginMm').value : 0) || 0));
             extra = `&roll_mm=${encodeURIComponent(w)}&top_margin_mm=${encodeURIComponent(t)}`;
         }
-        let showHdr = $('setShowInvoiceHeader') ? ($('setShowInvoiceHeader').checked ? 'true' : 'false') : 'true';
+        let showHdr = $('setShowInvoiceHeader') ? ($('setShowInvoiceHeader').checked ? 'true' : 'false') : 'true';
+
         let res = await api(`/api/settings/invoice-template-preview?template=${encodeURIComponent(currentActiveTemplate)}${extra}&show_header=${showHdr}`);
         if (res && res.ok) {
             toast(`Sample preview opened! Saved to: ${res.file_path.split('\\').pop()}`);
@@ -3334,14 +3386,14 @@ Past bills for this customer will NOT be affected.`,
     }
 };
 
-if ($('btnExportOutletsCsv')) $('btnExportOutletsCsv').onclick = () => {
-    window.open('/api/outlets-export', '_blank');
+if ($('btnExportOutletsCsv')) $('btnExportOutletsCsv').onclick = function () {
+    nativeSaveFile(this, '/api/outlets-export/save', {}, 'Outlets CSV saved');
 };
 
 // Bulk Import Handlers
 if ($('btnDownloadOutletTemplate')) {
-    $('btnDownloadOutletTemplate').onclick = () => {
-        window.open('/api/outlets-template', '_blank');
+    $('btnDownloadOutletTemplate').onclick = function () {
+        nativeSaveFile(this, '/api/outlets-template/save', { format: 'xlsx' }, 'Sample template saved');
     };
 }
 
@@ -3851,23 +3903,40 @@ if ($('setShowUrdu')) {
 
 
 
-if ($('setShowInvoiceHeader')) {
-    $('setShowInvoiceHeader').onchange = async () => {
-        let checked = $('setShowInvoiceHeader').checked;
-        try {
-            await api('/api/settings', {
-                method: 'POST',
-                body: JSON.stringify({
-                    business: { show_invoice_header: checked ? 'true' : 'false' }
-                })
-            });
-            toast(checked ? 'Company header enabled on invoice templates.' : 'Company header hidden on invoice templates.');
-        } catch (e) {
-            toast('Failed to update invoice header setting: ' + e.message);
-        }
-    };
-}
-
+if ($('setShowInvoiceHeader')) {
+
+    $('setShowInvoiceHeader').onchange = async () => {
+
+        let checked = $('setShowInvoiceHeader').checked;
+
+        try {
+
+            await api('/api/settings', {
+
+                method: 'POST',
+
+                body: JSON.stringify({
+
+                    business: { show_invoice_header: checked ? 'true' : 'false' }
+
+                })
+
+            });
+
+            toast(checked ? 'Company header enabled on invoice templates.' : 'Company header hidden on invoice templates.');
+
+        } catch (e) {
+
+            toast('Failed to update invoice header setting: ' + e.message);
+
+        }
+
+    };
+
+}
+
+
+
 if ($('setShowAppHeader')) {
 
     $('setShowAppHeader').onchange = async () => {
@@ -3961,7 +4030,7 @@ if ($('customerSearch')) {
 // =============================================================================
 
 // 1. 1-Click Direct Native Bridge: Recovery Formator -> Recovery AutoPilot
-window.openReportInAutoPilot = async function(encPath) {
+window.openReportInAutoPilot = async function (encPath) {
     let filePath = decodeURIComponent(encPath || '');
     showTab('autopilot');
     if (filePath && typeof apCall === 'function') {
@@ -4127,7 +4196,7 @@ if ($('todayRows')) {
     });
 }
 if ($('tdSelectAll')) {
-    $('tdSelectAll').addEventListener('change', function() {
+    $('tdSelectAll').addEventListener('change', function () {
         tdPicked = {};
         let cbs = $('todayRows') ? $('todayRows').querySelectorAll('.tdchk') : [];
         cbs.forEach(cb => {
@@ -4144,16 +4213,11 @@ if ($('tdBatchPrint')) {
         if (!ids.length) return toast('Please check at least one invoice to print.');
         if (ids.length > 500) return toast('Please select at most 500 invoices at a time.');
         try {
-            let r = await fetch('/api/bills/combined-pdf', {
+            let res = await api('/api/bills/combined-pdf', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ ids })
             });
-            if (!r.ok) throw new Error('Combined PDF generation failed');
-            let blob = await r.blob();
-            let url = URL.createObjectURL(blob);
-            window.open(url, '_blank');
-            toast(`Opened combined PDF for ${ids.length} invoice(s).`);
+            toast(`Opened combined PDF for ${res.count || ids.length} invoice(s).`);
         } catch (e) {
             toast(e.message);
         }
@@ -4452,7 +4516,7 @@ async function loadDelBrands() {
         sel.innerHTML = '<option value="">— Select Brand to Delete —</option>' +
             list.map(n => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
         sel.value = list.includes(cur) ? cur : '';
-    } catch (e) {}
+    } catch (e) { }
 }
 
 if ($('delBrandBtn')) {
@@ -4485,7 +4549,7 @@ if ($('delBrandBtn')) {
     if (!$('tnRows')) return;
     const NONE = '__none__', SIZES = [5, 10, 20, 30, 50, 100, 200, 0];
     let DATA = null, page = 1, size = 20, SORT = null;
-    try { let v = parseInt(localStorage.getItem('tonPerPage'), 10); if (SIZES.indexOf(v) >= 0) size = v; } catch (e) {}
+    try { let v = parseInt(localStorage.getItem('tonPerPage'), 10); if (SIZES.indexOf(v) >= 0) size = v; } catch (e) { }
     const num = (n, d) => Number(n || 0).toLocaleString('en-PK', { minimumFractionDigits: d, maximumFractionDigits: d });
     const qty = n => Number(n || 0).toLocaleString('en-PK', { maximumFractionDigits: 2 });
     const opts = (all, list) => `<option value="">${all}</option><option value="${NONE}">(Not recorded)</option>` + list.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join('');
@@ -4502,7 +4566,7 @@ if ($('delBrandBtn')) {
                 if (!seen[s.name]) { seen[s.name] = 1; names.push(s.name); }
             });
             keep($('tnSection'), opts('All sections', names));
-        } catch (e) {}
+        } catch (e) { }
     }
 
     function query(fmt) {
@@ -4585,38 +4649,66 @@ if ($('delBrandBtn')) {
         bot.innerHTML = nav;
     }
 
-    async function load() {
+    async function load(notify = false) {
         let s = $('tnStart').value, e = $('tnEnd').value;
         if (s && e && s > e) return toast('Start date cannot be after end date.');
+        const btn = $('tnShow');
+        const tbody = $('tnRows');
+        const sumEl = $('tnStatusSummary');
+        if (btn) { btn.disabled = true; btn.textContent = 'Loading...'; }
+        if (tbody) tbody.classList.add('is-loading-table');
+        if (sumEl && notify) {
+            sumEl.style.display = 'flex';
+            sumEl.innerHTML = '<span class="muted">Calculating tonnage report...</span>';
+        }
         try {
             DATA = await api('/api/reports/tonnage?' + query('json'));
             page = 1;
             draw();
+            if (sumEl) {
+                sumEl.style.display = 'flex';
+                sumEl.innerHTML = DATA.rows.length
+                    ? `<span>Showing <b>${DATA.rows.length.toLocaleString()}</b> ${esc(DATA.label.toLowerCase())}(s) · <b>${Number(DATA.bills).toLocaleString()}</b> bills</span><span>Total Weight: <b>${num(DATA.total_kg, 2)} KG</b> (${num(DATA.total_tons, 3)} Tons)</span>`
+                    : '<span class="muted">No tonnage records found for this filter.</span>';
+            }
+            if (notify) {
+                toast(DATA.rows.length
+                    ? `Tonnage report loaded: ${DATA.rows.length.toLocaleString()} rows · ${num(DATA.total_tons, 3)} Tons`
+                    : 'No tonnage records found for this filter.');
+            }
         } catch (x) {
             $('tnRows').innerHTML = `<tr><td colspan="8" style="color:#dc2626;">${esc(x.message)}</td></tr>`;
             $('tnFoot').innerHTML = '';
+            if (sumEl) { sumEl.style.display = 'none'; }
+        } finally {
+            if (btn) { btn.disabled = false; btn.textContent = 'Show Report'; }
+            if (tbody) tbody.classList.remove('is-loading-table');
         }
     }
 
     [$('tnPgTop'), $('tnPgBot')].forEach(box => {
         if (!box) return;
         box.onclick = e => { let b = e.target.closest('[data-pg]'); if (!b || b.disabled || !DATA) return; page += b.getAttribute('data-pg') === 'next' ? 1 : -1; draw(); };
-        box.onchange = e => { if (!e.target.hasAttribute('data-pgsize') || !DATA) return; size = parseInt(e.target.value, 10) || 0; page = 1; try { localStorage.setItem('tonPerPage', size); } catch (x) {} draw(); };
+        box.onchange = e => { if (!e.target.hasAttribute('data-pgsize') || !DATA) return; size = parseInt(e.target.value, 10) || 0; page = 1; try { localStorage.setItem('tonPerPage', size); } catch (x) { } draw(); };
     });
 
-    if ($('tnShow')) $('tnShow').onclick = load;
-    if ($('tnGroup')) $('tnGroup').onchange = load;
+    if ($('tnShow')) $('tnShow').onclick = () => load(true);
+    if ($('tnGroup')) $('tnGroup').onchange = () => load(false);
     ['tnCompany', 'tnBooker', 'tnSection'].forEach(id => {
-        if ($(id)) $(id).onchange = () => { if (id === 'tnCompany') loadFilters().then(load); else load(); };
+        if ($(id)) $(id).onchange = () => { if (id === 'tnCompany') loadFilters().then(() => load(false)); else load(false); };
     });
-    if ($('tnCustomer')) $('tnCustomer').onkeydown = e => { if (e.key === 'Enter') load(); };
+    ['tnCustomer', 'tnStart', 'tnEnd'].forEach(id => {
+        if ($(id)) $(id).onkeydown = e => { if (e.key === 'Enter') load(true); };
+    });
     if ($('tnClear')) $('tnClear').onclick = () => {
         ['tnStart', 'tnEnd', 'tnCustomer', 'tnCompany', 'tnBooker', 'tnSection'].forEach(id => { if ($(id)) $(id).value = ''; });
-        loadFilters().then(load);
+        loadFilters().then(() => load(true));
     };
     document.querySelectorAll('[data-tn]').forEach(b => {
         b.onclick = () => {
-            window.location = '/api/reports/tonnage?' + query(b.getAttribute('data-tn')) + (SORT ? `&sort=${SORT.key}&dir=${SORT.dir}` : '');
+            let payload = Object.fromEntries(new URLSearchParams(query(b.getAttribute('data-tn'))));
+            if (SORT) { payload.sort = SORT.key; payload.dir = SORT.dir; }
+            nativeSaveFile(b, '/api/reports/tonnage/save', payload, 'Tonnage report saved');
         };
     });
     window.tnLoad = () => loadFilters().then(load);
@@ -4626,7 +4718,7 @@ if ($('delBrandBtn')) {
 (function initPackSizes() {
     if (!$('pkRows')) return;
     let LIST = [], SAVED = [], EDIT = {}, page = 1, size = 50, Q = '', SIZES = [10, 20, 50, 100, 200, 0];
-    try { let v = parseInt(localStorage.getItem('pkPerPage'), 10); if (SIZES.indexOf(v) >= 0) size = v; } catch (e) {}
+    try { let v = parseInt(localStorage.getItem('pkPerPage'), 10); if (SIZES.indexOf(v) >= 0) size = v; } catch (e) { }
     const qty = n => Number(n || 0).toLocaleString('en-PK', { maximumFractionDigits: 2 });
     const key = (b, s) => (b + '|' + s).toLowerCase();
     const say = (t, ok) => { if ($('pkMsg')) { $('pkMsg').style.color = ok === false ? '#dc2626' : '#15803d'; $('pkMsg').innerHTML = t; } };
@@ -4752,12 +4844,16 @@ if ($('delBrandBtn')) {
     [$('pkPgTop'), $('pkPgBot')].forEach(box => {
         if (!box) return;
         box.onclick = e => { let b = e.target.closest('[data-pg]'); if (!b || b.disabled) return; page += b.getAttribute('data-pg') === 'next' ? 1 : -1; draw(); };
-        box.onchange = e => { if (!e.target.hasAttribute('data-pgsize')) return; size = parseInt(e.target.value, 10) || 0; page = 1; try { localStorage.setItem('pkPerPage', size); } catch (x) {} draw(); };
+        box.onchange = e => { if (!e.target.hasAttribute('data-pgsize')) return; size = parseInt(e.target.value, 10) || 0; page = 1; try { localStorage.setItem('pkPerPage', size); } catch (x) { } draw(); };
     });
 
-    if ($('pkSearch')) $('pkSearch').oninput = function() { Q = this.value.trim(); page = 1; draw(); };
-    if ($('pkXlsx')) $('pkXlsx').onclick = () => { window.location = '/api/reports/tonnage?group=sku&format=nopack_xlsx'; };
-    if ($('pkCsv')) $('pkCsv').onclick = () => { window.location = '/api/reports/tonnage?group=sku&format=nopack'; };
+    if ($('pkSearch')) $('pkSearch').oninput = function () { Q = this.value.trim(); page = 1; draw(); };
+    if ($('pkXlsx')) $('pkXlsx').onclick = function () {
+        nativeSaveFile(this, '/api/reports/tonnage/save', { group: 'sku', format: 'nopack_xlsx' }, 'Missing pack sizes Excel saved');
+    };
+    if ($('pkCsv')) $('pkCsv').onclick = function () {
+        nativeSaveFile(this, '/api/reports/tonnage/save', { group: 'sku', format: 'nopack' }, 'Missing pack sizes CSV saved');
+    };
     if ($('pkImport')) $('pkImport').onclick = async () => {
         let f = $('pkFile') ? $('pkFile').files[0] : null;
         if (!f) return say('Choose a filled Excel (.xlsx) or CSV file first.', false);
@@ -4781,7 +4877,7 @@ if ($('delBrandBtn')) {
 })();
 
 // 8. Price Structure Export Controller (Product Catalog dialog)
-window.psLoadBrands = async function() {
+window.psLoadBrands = async function () {
     let sel = $('psBrand');
     if (!sel) return;
     try {
@@ -4796,7 +4892,7 @@ window.psLoadBrands = async function() {
             sel.appendChild(o);
         });
         if (cur) sel.value = cur;
-    } catch (e) {}
+    } catch (e) { }
 };
 if ($('btnOpenPriceExport')) $('btnOpenPriceExport').onclick = async () => {
     await psLoadBrands();
@@ -4808,7 +4904,7 @@ function psExportPayload() {
         brand: $('psBrand') ? $('psBrand').value : ''
     };
 }
-if ($('psSaveAs')) $('psSaveAs').onclick = async function() {
+if ($('psSaveAs')) $('psSaveAs').onclick = async function () {
     let btn = this;
     btn.disabled = true;
     try {
@@ -4818,14 +4914,14 @@ if ($('psSaveAs')) $('psSaveAs').onclick = async function() {
         if (res.cancelled) return;
         closeModal('priceExportModal');
         toast('Price list saved: ' + res.path);
-        api('/api/native/reveal-folder', { method: 'POST', body: JSON.stringify({ path: res.path }) }).catch(() => {});
+        api('/api/native/reveal-folder', { method: 'POST', body: JSON.stringify({ path: res.path }) }).catch(() => { });
     } catch (e) {
         toast('Could not save price list: ' + e.message);
     } finally {
         btn.disabled = false;
     }
 };
-if ($('psPrint')) $('psPrint').onclick = async function() {
+if ($('psPrint')) $('psPrint').onclick = async function () {
     let btn = this;
     btn.disabled = true;
     try {
@@ -4848,7 +4944,7 @@ if ($('psPrint')) $('psPrint').onclick = async function() {
 // 9. Bill Audit Log Controller (#subAuditLog)
 let auOff = 0;
 const AU_LABELS = { create: 'Created', edit: 'Edited', deliver: 'Delivered', cancel: 'Cancelled' };
-window.auLoad = async function(more) {
+window.auLoad = async function (more) {
     if (more !== true) auOff = 0;
     let p = new URLSearchParams({ limit: 100, offset: auOff });
     [['q', 'auQ'], ['action', 'auAction'], ['start', 'auStart'], ['end', 'auEnd']].forEach(x => {
@@ -4878,7 +4974,7 @@ if ($('auQ')) $('auQ').addEventListener('keydown', e => { if (e.key === 'Enter')
 ['auAction', 'auStart', 'auEnd'].forEach(id => { if ($(id)) $(id).onchange = () => auLoad(false); });
 
 // 10. Backup Manager Controller (#settings)
-window.bkLoad = async function() {
+window.bkLoad = async function () {
     if (!$('bkRows')) return;
     const fmtSize = b => b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
     const fmtInterval = minutes => Number(minutes) >= 1440 ? 'Daily' : Number(minutes) >= 60 ? `Every ${Number(minutes) / 60}h` : `Every ${Number(minutes)}m`;
@@ -4895,13 +4991,21 @@ window.bkLoad = async function() {
                 <td>${esc(String(f.at || '').replace('T', ' ').slice(0, 19))}</td>
                 <td><span class="badge ${f.kind === 'auto' ? 'badge-blue' : 'badge-green'}">${f.kind === 'auto' ? `Auto · ${fmtInterval(d.interval_minutes || 30)}` : 'Manual'}</span></td>
                 <td class="right">${fmtSize(f.size)}</td>
-                <td class="right"><a class="view" style="text-decoration:none;" href="/api/backup/download?name=${encodeURIComponent(f.name)}">Download</a></td>
+                <td class="right"><button type="button" class="view bk-save-btn" data-bk-name="${esc(f.name)}">Save Copy...</button></td>
             </tr>`).join('') : '<tr><td colspan="4" class="muted">No backups created yet.</td></tr>';
     } catch (e) {
         console.error('Backup list error:', e);
     }
 };
-if ($('bkNow')) $('bkNow').onclick = async function() {
+if ($('bkRows') && !$('bkRows').dataset.boundSave) {
+    $('bkRows').dataset.boundSave = '1';
+    $('bkRows').addEventListener('click', e => {
+        const b = e.target.closest('.bk-save-btn');
+        if (!b || !b.dataset.bkName) return;
+        nativeSaveFile(b, '/api/backup/save', { name: b.dataset.bkName }, 'Backup copy saved');
+    });
+}
+if ($('bkNow')) $('bkNow').onclick = async function () {
     this.disabled = true;
     try {
         let r = await api('/api/backup/now', { method: 'POST', body: '{}' });
@@ -4937,27 +5041,81 @@ if ($('bkImportPreview')) $('bkImportPreview').onclick = async () => {
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || 'Could not load this backup.');
-        const labels = { bills: 'Bills', bill_lines: 'Bill lines', customers: 'Customers', products: 'Products', outlets: 'Outlets', sections: 'Sections', bookers: 'Bookers' };
-        const rows = Object.entries(data.counts || {}).map(([key, count]) => `<tr><td>${esc(labels[key] || key)}</td><td class="right">${Number(count).toLocaleString()}</td><td class="right">${Number((data.conflicts || {})[key] || 0).toLocaleString()}</td></tr>`).join('');
-        box.innerHTML = `<div style="padding:12px;background:#f8fafc;border:1px solid #dbe3ee;border-radius:8px;">
+        const labels = {
+            bills: 'Bills', bill_lines: 'Bill lines', customers: 'Customers', products: 'Products',
+            outlets: 'Outlets', sections: 'Sections', bookers: 'Bookers', brands: 'Brands',
+            companies: 'Companies', sku_packs: 'SKU packs', audit_log: 'Audit entries'
+        };
+        const rows = Object.entries(data.counts || {}).map(([key, count]) => `<tr><td>${esc(labels[key] || key)}</td><td class="right">${Number(count).toLocaleString()}</td><td class="right">${Number((data.conflicts || {})[key] ?? '-').toLocaleString()}</td></tr>`).join('');
+        const diffNote = Number(data.differing_bills || 0) > 0
+            ? `<div style="margin-top:8px;padding:8px 10px;border-radius:7px;background:var(--theme-warning-soft);color:var(--theme-warning);font-size:12px;font-weight:600;">${Number(data.differing_bills).toLocaleString()} matching bill(s) have different status, customer, or amount values in this backup. Use Outer Merge to bring those updates in, or Keep Existing to skip them.</div>`
+            : '';
+        box.innerHTML = `<div style="padding:12px;background:var(--theme-surface-muted);border:1px solid var(--theme-border);border-radius:8px;">
             <strong>Backup checked:</strong> ${esc(data.filename)}<br><span class="muted">${esc(data.policy)}</span>
-            <div class="tablewrap" style="margin-top:10px;"><table><thead><tr><th>Data</th><th class="right">In backup</th><th class="right">Name/key conflicts</th></tr></thead><tbody>${rows}</tbody></table></div>
+            ${diffNote}
+            <div class="tablewrap" style="margin-top:10px;"><table><thead><tr><th>Data</th><th class="right">In backup</th><th class="right">Matching keys</th></tr></thead><tbody>${rows}</tbody></table></div>
+            <div class="bk-merge-modes" role="radiogroup" aria-label="Database Merge Mode">
+                <label class="bk-merge-option selected" data-merge-mode="current_wins">
+                    <input type="radio" name="bkMergeMode" value="current_wins" checked>
+                    <div>
+                        <strong>Keep Existing + Add Missing</strong>
+                        <small>Current bills, statuses, and master records stay untouched. Only missing items are added.</small>
+                    </div>
+                </label>
+                <label class="bk-merge-option" data-merge-mode="backup_wins">
+                    <input type="radio" name="bkMergeMode" value="backup_wins">
+                    <div>
+                        <strong>Outer Merge (Backup Wins Conflicts)</strong>
+                        <small>Keeps current-only records, adds missing items, and updates conflicting bills/master records from this backup.</small>
+                    </div>
+                </label>
+            </div>
+            <label class="bk-merge-settings-opt" id="bkMergeSettingsWrap">
+                <input type="checkbox" id="bkImportUpdateSettings">
+                <span>Also overwrite Business Profile &amp; Appearance settings from backup (off by default to protect your current branding/theme)</span>
+            </label>
             <div class="actions" style="justify-content:flex-end;margin-top:10px;"><button class="primary" type="button" id="bkImportMerge">Create Safety Backup &amp; Merge Missing Data</button></div>
         </div>`;
+
+        const syncModeUI = () => {
+            const chosen = (box.querySelector('input[name="bkMergeMode"]:checked') || {}).value || 'current_wins';
+            box.querySelectorAll('.bk-merge-option').forEach(el => {
+                el.classList.toggle('selected', el.getAttribute('data-merge-mode') === chosen);
+            });
+            const settingsWrap = $('bkMergeSettingsWrap');
+            if (settingsWrap) settingsWrap.style.display = chosen === 'backup_wins' ? 'flex' : 'none';
+            const btnEl = $('bkImportMerge');
+            if (btnEl) {
+                btnEl.textContent = chosen === 'backup_wins'
+                    ? 'Create Safety Backup & Run Outer Merge'
+                    : 'Create Safety Backup & Merge Missing Data';
+            }
+        };
+        box.querySelectorAll('input[name="bkMergeMode"]').forEach(r => r.addEventListener('change', syncModeUI));
+        syncModeUI();
+
         $('bkImportMerge').onclick = async () => {
+            const chosen = (box.querySelector('input[name="bkMergeMode"]:checked') || {}).value || 'current_wins';
+            const updateSettings = chosen === 'backup_wins' && !!($('bkImportUpdateSettings') && $('bkImportUpdateSettings').checked);
             const ok = await showAppConfirm({
-                title: 'Merge backup data?',
-                message: `Backup file: ${data.filename}\n\nExisting bills and matching master records will stay as they are. Only missing records will be added. A verified safety backup will be created before the merge.`,
-                confirmText: 'Create Backup & Merge',
+                title: chosen === 'backup_wins' ? 'Run Outer Merge (Backup Wins)?' : 'Merge missing backup data?',
+                message: chosen === 'backup_wins'
+                    ? `Backup file: ${data.filename}\n\nLive-only records stay intact, missing records will be added, and matching conflicts (such as updated bill status, totals, outlets, or products) will be updated from the backup.${updateSettings ? '\n\nApp & Business settings will also be updated from the backup.' : '\n\nCurrent Business Profile & UI settings will remain protected.'}\n\nA verified safety backup will be created before merging.`
+                    : `Backup file: ${data.filename}\n\nExisting bills and matching master records will stay as they are. Only missing records will be added. A verified safety backup will be created before the merge.`,
+                confirmText: chosen === 'backup_wins' ? 'Create Backup & Outer Merge' : 'Create Backup & Merge',
                 cancelText: 'Go Back',
                 type: 'warning'
             });
             if (!ok) return;
             const mergeBtn = $('bkImportMerge'); mergeBtn.disabled = true;
             try {
-                const merged = await api('/api/backup/import/merge', { method: 'POST', body: JSON.stringify({ token: data.token }) });
-                const total = Object.values(merged.added || {}).reduce((sum, n) => sum + Number(n || 0), 0);
-                toast(`Merge complete: ${total.toLocaleString()} records added. Safety backup: ${merged.safety_backup}`);
+                const merged = await api('/api/backup/import/merge', {
+                    method: 'POST',
+                    body: JSON.stringify({ token: data.token, mode: chosen, update_settings: updateSettings })
+                });
+                const addedTotal = Object.values(merged.added || {}).reduce((sum, n) => sum + Number(n || 0), 0);
+                const updatedTotal = Object.values(merged.updated || {}).reduce((sum, n) => sum + Number(n || 0), 0);
+                toast(`${chosen === 'backup_wins' ? 'Outer merge' : 'Merge'} complete: ${addedTotal.toLocaleString()} added, ${updatedTotal.toLocaleString()} updated. Safety backup: ${merged.safety_backup}`);
                 box.style.display = 'none'; box.innerHTML = '';
                 $('bkImportFile').value = '';
                 await bkLoad(); await loadSettings();
@@ -4977,7 +5135,7 @@ let apLastEventId = null;
 let apPollTimer = null;
 let apPollBusy = false;
 
-window.apCall = async function(method, args = []) {
+window.apCall = async function (method, args = []) {
     let r = await fetch('/api/autopilot/call/' + encodeURIComponent(method), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -4988,7 +5146,7 @@ window.apCall = async function(method, args = []) {
     return d;
 };
 
-window.apLog = function(msg, level = 'info') {
+window.apLog = function (msg, level = 'info') {
     let tb = $('apTerminalBody');
     if (!tb) return;
     while (tb.children.length >= 800) tb.removeChild(tb.firstChild);
@@ -5016,7 +5174,7 @@ function apSetLogsCollapsed(collapsed, persist = true) {
     btn.textContent = collapsed ? 'Show Logs' : 'Hide Logs';
     btn.setAttribute('aria-expanded', String(!collapsed));
     if (persist) {
-        try { localStorage.setItem('wt-ap-logs-collapsed', collapsed ? '1' : '0'); } catch (e) {}
+        try { localStorage.setItem('wt-ap-logs-collapsed', collapsed ? '1' : '0'); } catch (e) { }
     }
 }
 
@@ -5043,18 +5201,18 @@ async function apCopyLogs() {
         document.body.appendChild(helper);
         helper.select();
         let copied = false;
-        try { copied = document.execCommand('copy'); } catch (copyErr) {}
+        try { copied = document.execCommand('copy'); } catch (copyErr) { }
         helper.remove();
         toast(copied ? 'Automation logs copied to clipboard.' : 'Could not access the clipboard. Select and copy the log text manually.');
     }
 }
 
 function apSetLocked(locked) {
-    ['apBtnStep1', 'apBtnStep2', 'apBtnClearCache', 'apBtnBrowse', 'apBtnLoadRecent',
-     'apBtnTemplate', 'apBtnAiHeader', 'apEnvSelect', 'apAmountColSelect',
-     'apSectionInput', 'apSpeedSelect'].forEach(id => {
-        if ($(id)) $(id).disabled = locked;
-    });
+    ['apBtnStep1', 'apBtnStep2', 'apBtnClearCache', 'apBtnBrowse', 'apRecentSelect',
+        'apBtnTemplate', 'apBtnAiHeader', 'apEnvSelect', 'apAmountColSelect',
+        'apSectionInput', 'apSpeedSelect'].forEach(id => {
+            if ($(id)) $(id).disabled = locked;
+        });
 }
 
 function apResetButtons() {
@@ -5140,8 +5298,28 @@ function apUpdateStatusBanner(state, message, url) {
     }
 }
 
-window.apApplyState = function(data) {
+const AP_SVG_PLAY = '<svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>';
+const AP_SVG_CHECK = '<svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+
+function apApplySavedTargetEnv(envValue) {
+    let sel = $('apEnvSelect');
+    if (!sel) return;
+    let clean = (envValue === 'live' || envValue === 'test') ? envValue : null;
+    if (!clean) {
+        try {
+            let stored = localStorage.getItem('wt-ap-target-env');
+            if (stored === 'live' || stored === 'test') clean = stored;
+        } catch (e) { }
+    }
+    if (clean && sel.value !== clean) {
+        sel.value = clean;
+    }
+    try { localStorage.setItem('wt-ap-target-env', sel.value); } catch (e) { }
+}
+
+window.apApplyState = function (data) {
     if (!data) return;
+    if (data.target_env) apApplySavedTargetEnv(data.target_env);
     if ($('apFileDisplay')) $('apFileDisplay').textContent = data.filename ? `Active File: ${data.filename}` : 'No recovery workbook loaded yet.';
     let meta = data.metadata || {};
     if ($('apBadgeSection')) $('apBadgeSection').textContent = `Section: ${meta.section_name || 'None'}`;
@@ -5185,7 +5363,7 @@ async function apRefreshRecentFiles() {
         sel.innerHTML = '<option value="">— Quick-Load Formatted Recovery Report —</option>' +
             (rows || []).map(r => `<option value="${esc(r.path)}">${esc(r.name)} (${esc(r.mtime)})</option>`).join('');
         if (cur) sel.value = cur;
-    } catch (e) {}
+    } catch (e) { }
 }
 
 function apHandleEvent(e) {
@@ -5226,16 +5404,16 @@ async function apPollEvents() {
         let d = await api('/api/autopilot/events?since=' + (apLastEventId === null ? 1000000000 : apLastEventId));
         apLastEventId = d.last_id;
         (d.events || []).forEach(apHandleEvent);
-    } catch (e) {}
+    } catch (e) { }
     apPollBusy = false;
 }
 
-window.apOnTabEnter = async function() {
+window.apOnTabEnter = async function () {
     apRefreshRecentFiles();
     try {
         let st = await apCall('get_current_state', []);
         apApplyState(st);
-    } catch (e) {}
+    } catch (e) { }
     if (!apPollTimer) {
         apPollEvents();
         apPollTimer = setInterval(apPollEvents, 700);
@@ -5253,17 +5431,31 @@ if ($('apBtnToggleLogs')) $('apBtnToggleLogs').onclick = () => {
     let body = $('apTerminalBody');
     apSetLogsCollapsed(body ? !body.hidden : false);
 };
-try { apSetLogsCollapsed(localStorage.getItem('wt-ap-logs-collapsed') === '1', false); } catch (e) {}
+try { apSetLogsCollapsed(localStorage.getItem('wt-ap-logs-collapsed') === '1', false); } catch (e) { }
 apUpdateLogCount();
-if ($('apBtnLoadRecent')) $('apBtnLoadRecent').onclick = async () => {
-    let path = $('apRecentSelect') ? $('apRecentSelect').value : '';
-    if (!path) return toast('Select a formatted report first.');
+async function apLoadRecentReport(path) {
+    if (!path) return;
     try {
         let res = await apCall('load_file', [path]);
-        if (res && res.success) { apApplyState(res.data); apLog('Loaded: ' + res.data.filename, 'success'); toast('Report loaded.'); }
+        if (res && res.success) { apApplyState(res.data); apLog('Loaded: ' + res.data.filename, 'success'); toast('Report loaded: ' + res.data.filename); }
         else toast(res.error || 'Load failed');
     } catch (e) { toast(e.message); }
+}
+
+if ($('apRecentSelect')) $('apRecentSelect').onchange = () => {
+    if (apIsRunning) return;
+    let path = $('apRecentSelect').value;
+    if (path) apLoadRecentReport(path);
 };
+if ($('apEnvSelect')) {
+    apApplySavedTargetEnv();
+    $('apEnvSelect').onchange = async () => {
+        let env = $('apEnvSelect').value === 'live' ? 'live' : 'test';
+        try { localStorage.setItem('wt-ap-target-env', env); } catch (e) { }
+        try { await apCall('set_target_env', [env]); } catch (e) { }
+        apLog(`Target environment remembered: ${env === 'test' ? 'Test Simulator (127.0.0.1:5000)' : 'Live Production (awan-traders.com)'}`, 'info');
+    };
+}
 if ($('apBtnBrowse')) $('apBtnBrowse').onclick = async () => {
     if (apIsRunning) return;
     try {
@@ -5292,21 +5484,21 @@ if ($('apBtnSwitchRemaining')) $('apBtnSwitchRemaining').onclick = async () => {
     let opt = [...$('apAmountColSelect').options].find(o => o.value.includes('Remaining'));
     if (opt) { $('apAmountColSelect').value = opt.value; $('apAmountColSelect').onchange(); }
 };
-if ($('apBtnServerToggle')) $('apBtnServerToggle').onclick = async function() {
+if ($('apBtnServerToggle')) $('apBtnServerToggle').onclick = async function () {
     if (apMockServerUp) return toast('Test Simulator is already running on 127.0.0.1:5000');
     this.textContent = 'Starting...';
     try {
         let res = await apCall('start_mock_server', []);
         if (res && res.success) {
             apMockServerUp = true;
-            this.textContent = '✓ Test Server Active (5000)';
+            this.innerHTML = `${AP_SVG_CHECK} Test Server Active (5000)`;
             this.classList.add('btn-green');
             apLog('Test Simulator running at http://127.0.0.1:5000', 'success');
             toast('Test Simulator started on port 5000.');
         }
-    } catch (e) { this.textContent = '▶ Start Test Server'; toast(e.message); }
+    } catch (e) { this.innerHTML = `${AP_SVG_PLAY} Start Test Server`; toast(e.message); }
 };
-if ($('apBtnStep1')) $('apBtnStep1').onclick = async function() {
+if ($('apBtnStep1')) $('apBtnStep1').onclick = async function () {
     if (apIsRunning) return;
     this.disabled = true;
     try {
@@ -5379,7 +5571,7 @@ if ($('apBtnSigninHist')) $('apBtnSigninHist').onclick = async () => {
         list.forEach(i => apLog(`Remembered Sign-In: ${i.email} (${i.count || 1}x)`, 'info'));
         let ok = await showAppConfirm({
             title: 'Remembered Sign-In History',
-            message: `Saved login(s):\n${list.map(i => '• ' + i.email).join('\n')}\n\nClear saved sign-in history?`,
+            message: `Saved login(s):\n${list.map(i => '- ' + i.email).join('\n')}\n\nClear saved sign-in history?`,
             confirmText: 'Clear History',
             cancelText: 'Keep',
             type: 'warning'
@@ -5393,7 +5585,7 @@ if ($('apBtnSigninHist')) $('apBtnSigninHist').onclick = async () => {
 if ($('apBtnExportAudit')) $('apBtnExportAudit').onclick = async () => {
     try {
         let res = await apCall('export_audit_report', []);
-        if (res && res.path) { apLog('Audit exported: ' + res.path, 'success'); toast('Audit Excel exported!'); }
+        if (res && res.path) { apLog('Audit exported: ' + res.path, 'success'); toast('Audit Excel exported!'); api('/api/native/reveal-folder', { method: 'POST', body: JSON.stringify({ path: res.path }) }).catch(() => { }); }
         else toast('No audit records generated yet.');
     } catch (e) { toast(e.message); }
 };
@@ -5415,7 +5607,7 @@ if ($('apBtnCopyPrompt')) $('apBtnCopyPrompt').onclick = () => {
     let txt = $('apPromptViewer') ? $('apPromptViewer').textContent : '';
     if (!txt) return;
     navigator.clipboard.writeText(txt).then(() => {
-        if ($('apCopyStatus')) { $('apCopyStatus').textContent = '✓ Copied to clipboard!'; setTimeout(() => $('apCopyStatus').textContent = '', 3000); }
+        if ($('apCopyStatus')) { $('apCopyStatus').textContent = 'Copied to clipboard!'; setTimeout(() => $('apCopyStatus').textContent = '', 3000); }
         toast('AI prompt copied to clipboard.');
     });
 };

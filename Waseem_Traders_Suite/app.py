@@ -52,6 +52,7 @@ import recovery_engine as rec
 
 # AutoPilot & Central Paths Integration (v1.3.0)
 import paths
+import db_merge
 import autopilot_service
 from autopilot_routes import router as autopilot_router
 
@@ -80,7 +81,7 @@ def check_dir_writable(path: str) -> bool:
     except Exception:
         return False
 
-APP_VERSION = "1.3.1"
+APP_VERSION = "1.3.3"
 
 # Persistent Storage Location Configuration
 CONFIG_STORAGE_DIR = os.path.join(os.environ.get('APPDATA', APP_DIR), 'WT_Tools')
@@ -132,12 +133,11 @@ def get_recovery_base_dir() -> str:
 # Determine writable DATA_DIR for database and credentials
 if custom_root:
     DATA_DIR = os.path.join(custom_root, 'Data')
-    os.makedirs(DATA_DIR, exist_ok=True)
-elif check_dir_writable(APP_DIR):
-    DATA_DIR = APP_DIR
 else:
-    DATA_DIR = os.path.join(DOCS_DIR, 'Data')
-    os.makedirs(DATA_DIR, exist_ok=True)
+    # Keep SQLite off the source/installation directory and OneDrive-synced Documents.
+    LOCAL_APP_DATA = os.environ.get('LOCALAPPDATA') or os.path.expanduser('~')
+    DATA_DIR = os.path.join(LOCAL_APP_DATA, 'WT_Tools', 'Data')
+os.makedirs(DATA_DIR, exist_ok=True)
 
 DB = os.path.join(DATA_DIR, 'manual_biller.db')
 AUTH_FILE = os.path.join(DATA_DIR, 'admin_auth.json')
@@ -243,7 +243,7 @@ def conn():
 def init_db():
     c = conn()
     c.executescript('''
-    PRAGMA journal_mode=WAL;
+    PRAGMA journal_mode=DELETE;
     CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, brand TEXT NOT NULL, sku TEXT NOT NULL UNIQUE, carton_price REAL DEFAULT 0, unit_price REAL DEFAULT 0, active INTEGER DEFAULT 1);
     CREATE TABLE IF NOT EXISTS brands(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
     CREATE TABLE IF NOT EXISTS bills(id INTEGER PRIMARY KEY, bill_no TEXT UNIQUE NOT NULL, bill_date TEXT NOT NULL, customer TEXT, address TEXT, grand_total REAL NOT NULL DEFAULT 0, created_at TEXT DEFAULT CURRENT_TIMESTAMP, source TEXT DEFAULT 'desktop_app');
@@ -1624,19 +1624,144 @@ def tonnage_data(start='', end='', q='', company='', section='', booker='', grou
         'no_weight': sorted(missing.values(), key=lambda m: (m['brand'].lower(), m['sku'].lower()))
     }
 
-@app.get('/api/reports/tonnage')
-def tonnage_report(start: str = '', end: str = '', q: str = '', company: str = '', section: str = '',
-                   booker: str = '', group: str = 'customer', format: str = 'json', sort: str = '', dir: str = 'desc'):
+def _tonnage_query_sorted(start='', end='', q='', company='', section='', booker='', group='customer', sort='', sort_dir='desc'):
     d = tonnage_data(start, end, q, company, section, booker, group)
     if sort in ('name', 'bills', 'ctn', 'units', 'kg', 'tons', 'share_pct'):
-        rev = (dir or 'desc').lower() != 'asc'
+        rev = (sort_dir or 'desc').lower() != 'asc'
         if sort == 'name':
             d['rows'].sort(key=lambda x: str(x['name']).lower(), reverse=rev)
         else:
             d['rows'].sort(key=lambda x: (x[sort], str(x['name']).lower()), reverse=rev)
+    return d
+
+def build_tonnage_export(d: dict, fmt: str):
+    """Build CSV, XLSX, or PDF bytes for Tonnage Report or Missing Pack Sizes template."""
+    fmt = (fmt or '').lower()
+    today = datetime.date.today().isoformat()
+    if fmt == 'csv':
+        buf = StringIO()
+        w = csv.writer(buf)
+        w.writerow(['#', d['label'], 'Bills', 'Cartons', 'Loose Units', 'Weight (KG)', 'Tonnage (Tons)', 'Share %'])
+        for i, r in enumerate(d['rows'], 1):
+            w.writerow([i, r['name'], r['bills'], r['ctn'], r['units'], f"{r['kg']:.2f}", f"{r['tons']:.3f}", r['share_pct']])
+        w.writerow(['', 'TOTAL', d['bills'], d['total_ctn'], d['total_units'], f"{d['total_kg']:.2f}", f"{d['total_tons']:.3f}", ''])
+        return ('\ufeff' + buf.getvalue()).encode('utf-8'), f"Tonnage_{d['group']}_{today}.csv", 'text/csv; charset=utf-8', 'csv'
+
+    if fmt == 'xlsx':
+        from openpyxl import Workbook
+        from openpyxl.styles import Alignment, Font, PatternFill
+        wb = Workbook()
+        ws = wb.active
+        ws.title = f"Tonnage ({d['label']})"[:31]
+        ws.append(['#', d['label'], 'Bills', 'Cartons', 'Loose Units', 'Weight (KG)', 'Tonnage (Tons)', 'Share %'])
+        for i, r in enumerate(d['rows'], 1):
+            ws.append([i, r['name'], int(r['bills']), float(r['ctn']), float(r['units']), float(r['kg']), float(r['tons']), float(r['share_pct'])])
+        ws.append(['', 'TOTAL', int(d['bills']), float(d['total_ctn']), float(d['total_units']), float(d['total_kg']), float(d['total_tons']), 100.0 if d['rows'] else 0.0])
+        for cell in ws[1]:
+            cell.font = Font(bold=True, color='FFFFFF')
+            cell.fill = PatternFill('solid', fgColor='17365D')
+            cell.alignment = Alignment(vertical='center')
+        for cell in ws[ws.max_row]:
+            cell.font = Font(bold=True)
+            cell.fill = PatternFill('solid', fgColor='EEF3F8')
+        ws.freeze_panes = 'A2'
+        for col, width in {'A': 6, 'B': 38, 'C': 10, 'D': 12, 'E': 14, 'F': 15, 'G': 16, 'H': 11}.items():
+            ws.column_dimensions[col].width = width
+        for row_cells in ws.iter_rows(min_row=2, max_row=ws.max_row):
+            for idx in (3, 4):
+                row_cells[idx].number_format = '#,##0.##'
+            row_cells[5].number_format = '#,##0.00'
+            row_cells[6].number_format = '#,##0.000'
+            row_cells[7].number_format = '0.0'
+        out = BytesIO()
+        wb.save(out)
+        return out.getvalue(), f"Tonnage_{d['group']}_{today}.xlsx", 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx'
+
+    if fmt == 'pdf':
+        out = BytesIO()
+        doc = SimpleDocTemplate(out, pagesize=A4, rightMargin=12 * mm, leftMargin=12 * mm,
+                                topMargin=12 * mm, bottomMargin=12 * mm, title=f"Tonnage Report - {d['label']}")
+        styles = getSampleStyleSheet()
+        title = Paragraph(f"Tonnage Analysis — By {escape(d['label'])}", styles['Title'])
+        subtitle = Paragraph(
+            f"Bills: {d['bills']:,} &nbsp; | &nbsp; Total Weight: {d['total_kg']:,.2f} KG &nbsp; | &nbsp; Tonnage: {d['total_tons']:,.3f} Tons &nbsp; | &nbsp; Date: {today}",
+            styles['Normal']
+        )
+        data = [['#', d['label'], 'Bills', 'Cartons', 'Loose Units', 'Weight (KG)', 'Tons', 'Share %']]
+        for i, r in enumerate(d['rows'], 1):
+            data.append([i, str(r['name'])[:48], r['bills'], f"{r['ctn']:,.2f}", f"{r['units']:,.2f}", f"{r['kg']:,.2f}", f"{r['tons']:,.3f}", f"{r['share_pct']:.1f}%"])
+        data.append(['', 'TOTAL', d['bills'], f"{d['total_ctn']:,.2f}", f"{d['total_units']:,.2f}", f"{d['total_kg']:,.2f}", f"{d['total_tons']:,.3f}", ''])
+        tbl = Table(data, colWidths=[9 * mm, 64 * mm, 14 * mm, 19 * mm, 20 * mm, 24 * mm, 19 * mm, 16 * mm], repeatRows=1)
+        tstyles = [
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#17365D')),
+            ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+            ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
+            ('FONTNAME', (0, -1), (-1, -1), 'Helvetica-Bold'),
+            ('BACKGROUND', (0, -1), (-1, -1), colors.HexColor('#E8EEF5')),
+            ('FONTSIZE', (0, 0), (-1, -1), 8),
+            ('ALIGN', (0, 0), (0, -1), 'CENTER'),
+            ('ALIGN', (2, 1), (-1, -1), 'RIGHT'),
+            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+            ('GRID', (0, 0), (-1, -1), .35, colors.HexColor('#CBD5E1')),
+        ]
+        if len(data) > 2:
+            tstyles.append(('ROWBACKGROUNDS', (0, 1), (-1, -2), [colors.white, colors.HexColor('#F8FAFC')]))
+        tbl.setStyle(TableStyle(tstyles))
+        doc.build([title, Spacer(1, 3 * mm), subtitle, Spacer(1, 5 * mm), tbl])
+        return out.getvalue(), f"Tonnage_{d['group']}_{today}.pdf", 'application/pdf', 'pdf'
+
+    if fmt in ('nopack', 'nopack_csv'):
+        buf = StringIO()
+        w = csv.writer(buf)
+        w.writerow(['Brand', 'SKU', 'Sold Cartons', 'Sold Loose Units', 'Pieces per Carton', 'Unit Weight (g)'])
+        for m in d.get('no_weight', []):
+            w.writerow([m['brand'], m['sku'], m['ctn'], m['units'], m.get('pieces', ''), m.get('unit_g', '')])
+        return ('\ufeff' + buf.getvalue()).encode('utf-8'), f"Missing_Pack_Sizes_{today}.csv", 'text/csv; charset=utf-8', 'csv'
+
+    if fmt == 'nopack_xlsx':
+        from openpyxl import Workbook
+        from openpyxl.styles import Alignment, Font, PatternFill
+        wb = Workbook()
+        ws = wb.active
+        ws.title = 'Missing Pack Sizes'
+        ws.append(['Brand', 'SKU', 'Sold Cartons', 'Sold Loose Units', 'Pieces per Carton', 'Unit Weight (g)'])
+        for m in d.get('no_weight', []):
+            ws.append([m['brand'], m['sku'], float(m['ctn']), float(m['units']), m.get('pieces', '') or '', m.get('unit_g', '') or ''])
+        for cell in ws[1]:
+            cell.font = Font(bold=True, color='FFFFFF')
+            cell.fill = PatternFill('solid', fgColor='17365D')
+            cell.alignment = Alignment(vertical='center')
+        ws.freeze_panes = 'A2'
+        for col, width in {'A': 22, 'B': 48, 'C': 15, 'D': 17, 'E': 20, 'F': 18}.items():
+            ws.column_dimensions[col].width = width
+        out = BytesIO()
+        wb.save(out)
+        return out.getvalue(), f"Missing_Pack_Sizes_{today}.xlsx", 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx'
+
+    raise HTTPException(400, f'Unsupported export format: {fmt}')
+
+@app.get('/api/reports/tonnage')
+def tonnage_report(start: str = '', end: str = '', q: str = '', company: str = '', section: str = '',
+                   booker: str = '', group: str = 'customer', format: str = 'json', sort: str = '', dir: str = 'desc'):
+    d = _tonnage_query_sorted(start, end, q, company, section, booker, group, sort, dir)
     fmt = (format or 'json').lower()
     if fmt == 'json':
         return d
+    data, filename, media_type, _ext = build_tonnage_export(d, fmt)
+    return Response(data, media_type=media_type, headers={'Content-Disposition': f'attachment; filename="{filename}"'})
+
+@app.post('/api/reports/tonnage/save')
+def save_tonnage_report(payload: dict):
+    payload = payload or {}
+    fmt = str(payload.get('format', 'xlsx')).strip().lower()
+    d = _tonnage_query_sorted(
+        payload.get('start', ''), payload.get('end', ''), payload.get('q', ''),
+        payload.get('company', ''), payload.get('section', ''), payload.get('booker', ''),
+        payload.get('group', 'customer'), payload.get('sort', ''), payload.get('dir', 'desc'),
+    )
+    data, filename, _media, ext = build_tonnage_export(d, fmt)
+    title = 'Save Missing Pack Sizes' if fmt in ('nopack', 'nopack_csv', 'nopack_xlsx') else 'Save Tonnage Report'
+    return save_bytes_via_dialog(data, filename, ext, title=title, reveal=True)
     today = datetime.date.today().isoformat()
     if fmt == 'csv':
         buf = StringIO()
@@ -1835,24 +1960,35 @@ def build_price_structure_export(fmt: str, brand: str = '', q: str = ''):
     doc.build([title, Spacer(1, 4 * mm), subtitle, Spacer(1, 5 * mm), table])
     return out.getvalue(), base + '.pdf'
 
-def pick_price_structure_save_path(filename: str, fmt: str):
-    filters = {
-        'pdf': ('PDF Document (*.pdf)|*.pdf', 'pdf'),
-        'xlsx': ('Excel Workbook (*.xlsx)|*.xlsx', 'xlsx'),
-        'csv': ('CSV File (*.csv)|*.csv', 'csv'),
-    }
-    if fmt not in filters:
-        raise HTTPException(400, 'Choose PDF, Excel, or CSV format.')
-    filter_text, default_ext = filters[fmt]
+_SAVE_DIALOG_FILTERS = {
+    'pdf': ('PDF Document (*.pdf)|*.pdf', 'pdf'),
+    'xlsx': ('Excel Workbook (*.xlsx)|*.xlsx', 'xlsx'),
+    'csv': ('CSV File (*.csv)|*.csv', 'csv'),
+    'db': ('SQLite Database Backup (*.db)|*.db', 'db'),
+    'zip': ('ZIP Archive (*.zip)|*.zip', 'zip'),
+}
+
+def pick_native_save_path(filename: str, fmt: str, title: str = 'Save File', initial_dir: str = ''):
+    """Open a native Windows Save File dialog via System.Windows.Forms and return the chosen path."""
+    spec = _SAVE_DIALOG_FILTERS.get((fmt or '').lower())
+    if not spec:
+        ext = os.path.splitext(filename)[1].lstrip('.').lower() or 'dat'
+        filter_text, default_ext = (f'{ext.upper()} File (*.{ext})|*.{ext}|All Files (*.*)|*.*', ext)
+    else:
+        filter_text, default_ext = spec
+    safe_title = str(title or 'Save File').replace("'", "''")
+    safe_name = os.path.basename(str(filename or f'export.{default_ext}')).replace("'", "''")
+    safe_dir = (os.path.normpath(initial_dir) if initial_dir and os.path.isdir(initial_dir) else '').replace("'", "''")
+    init_line = f"$f.InitialDirectory = '{safe_dir}'\n" if safe_dir else ""
     try:
         ps_code = f"""
 [System.Reflection.Assembly]::LoadWithPartialName('System.Windows.Forms') | Out-Null
 $f = New-Object System.Windows.Forms.SaveFileDialog
-$f.Title = 'Save Product Price List'
+$f.Title = '{safe_title}'
 $f.Filter = '{filter_text}'
 $f.DefaultExt = '{default_ext}'
 $f.AddExtension = $true
-$f.FileName = '{filename}'
+{init_line}$f.FileName = '{safe_name}'
 $f.OverwritePrompt = $true
 if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{
     [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -1865,20 +2001,34 @@ if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{
         lines = [line.strip() for line in result.stdout.splitlines() if line.strip() and not line.strip().startswith('#<')]
         return lines[-1] if lines else None
     except Exception as e:
-        print(f'[PRICE EXPORT] Save dialog failed: {e}')
+        print(f'[NATIVE SAVE DIALOG] Failed: {e}')
         return None
+
+def save_bytes_via_dialog(data: bytes, filename: str, fmt: str, title: str = 'Save File', initial_dir: str = '', reveal: bool = True):
+    """Prompt user for save path and write file cleanly to disk, optionally revealing it in Windows Explorer."""
+    path = pick_native_save_path(filename, fmt, title=title, initial_dir=initial_dir or EXPORTS_DIR)
+    if not path:
+        return {'cancelled': True}
+    norm = os.path.normpath(path)
+    os.makedirs(os.path.dirname(norm) or '.', exist_ok=True)
+    with open(norm, 'wb') as f:
+        f.write(data)
+    if reveal:
+        try:
+            subprocess.Popen(f'explorer /select,"{norm}"')
+        except Exception:
+            pass
+    return {'success': True, 'path': norm}
+
+def pick_price_structure_save_path(filename: str, fmt: str):
+    return pick_native_save_path(filename, fmt, title='Save Product Price List', initial_dir=EXPORTS_DIR)
 
 @app.post('/api/reports/price-structure/save')
 def save_price_structure(payload: dict):
     fmt = str(payload.get('format', '')).lower()
     brand = str(payload.get('brand', '')).strip()
     data, filename = build_price_structure_export(fmt, brand)
-    path = pick_price_structure_save_path(filename, fmt)
-    if not path:
-        return {'cancelled': True}
-    with open(path, 'wb') as f:
-        f.write(data)
-    return {'success': True, 'path': os.path.normpath(path)}
+    return save_bytes_via_dialog(data, filename, fmt, title='Save Product Price List', reveal=False)
 
 @app.post('/api/reports/price-structure/print')
 def print_price_structure(payload: dict):
@@ -2074,45 +2224,19 @@ _staged_import_lock = threading.Lock()
 
 def _inspect_import_db(path):
     try:
-        src = sqlite3.connect(f'file:{urllib.parse.quote(os.path.abspath(path))}?mode=ro', uri=True)
-        src.row_factory = sqlite3.Row
-        if src.execute('PRAGMA quick_check').fetchone()[0] != 'ok':
-            raise ValueError('The selected file failed SQLite integrity verification.')
-        tables = {r['name'] for r in src.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        required = {'bills', 'bill_lines', 'products', 'customers'}
-        if not required.issubset(tables):
-            raise ValueError('This file is not a compatible WT Tools database backup.')
-        counts = {name: int(src.execute(f'SELECT COUNT(*) FROM "{name}"').fetchone()[0])
-                  for name in ('bills', 'bill_lines', 'customers', 'products', 'outlets', 'sections', 'bookers') if name in tables}
-        src.close()
-        return counts
+        return db_merge.inspect_import_db(path)
     except (sqlite3.Error, ValueError) as e:
         raise HTTPException(400, str(e))
 
 def _import_preview(path, counts=None):
-    source = sqlite3.connect(f'file:{urllib.parse.quote(os.path.abspath(path))}?mode=ro', uri=True)
-    source.row_factory = sqlite3.Row
     current = conn()
-    checks = {
-        'bills': ('bill_no', 'bill_no'), 'products': ('sku', 'sku'),
-        'customers': ('name', 'name'), 'brands': ('name', 'name'),
-        'companies': ('name', 'name'),
-    }
-    counts = counts or _inspect_import_db(path)
-    collisions = {}
-    for table, (source_col, current_col) in checks.items():
-        if table not in counts and table not in {r['name'] for r in source.execute("SELECT name FROM sqlite_master WHERE type='table'")}:
-            continue
-        if table not in {r['name'] for r in current.execute("SELECT name FROM sqlite_master WHERE type='table'")}:
-            collisions[table] = 0
-            continue
-        old = [r[0] for r in source.execute(f'SELECT "{source_col}" FROM "{table}"')]
-        live = {str(r[0]).strip().casefold() for r in current.execute(f'SELECT "{current_col}" FROM "{table}"')}
-        collisions[table] = sum(1 for value in old if str(value or '').strip().casefold() in live)
-    source.close()
-    current.close()
-    return {'counts': counts, 'conflicts': collisions,
-            'policy': 'Current data wins when a bill number, product SKU, or master record name already exists. Missing records are added.'}
+    try:
+        counts = counts or _inspect_import_db(path)
+        return db_merge.import_preview(path, current, counts=counts)
+    except (sqlite3.Error, ValueError) as e:
+        raise HTTPException(400, str(e))
+    finally:
+        current.close()
 
 @app.post('/api/backup/import/preview')
 async def backup_import_preview(request: Request):
@@ -2142,7 +2266,12 @@ async def backup_import_preview(request: Request):
 
 @app.post('/api/backup/import/merge')
 def backup_import_merge(payload: dict):
-    token = str((payload or {}).get('token', ''))
+    payload = payload or {}
+    token = str(payload.get('token', ''))
+    mode = str(payload.get('mode', 'current_wins')).strip().lower()
+    if mode not in db_merge.VALID_MERGE_MODES:
+        raise HTTPException(400, 'Choose a valid merge mode (current_wins or backup_wins).')
+    update_settings = bool(payload.get('update_settings', False))
     with _staged_import_lock:
         staged = _staged_imports.get(token)
     if not staged or time.time() - staged['created'] > 1800 or not os.path.isfile(staged['path']):
@@ -2154,127 +2283,26 @@ def backup_import_merge(payload: dict):
     except Exception as e:
         raise HTTPException(500, f'Could not create the pre-merge safety backup: {e}')
 
-    source = sqlite3.connect(f'file:{urllib.parse.quote(os.path.abspath(staged["path"]))}?mode=ro', uri=True)
-    source.row_factory = sqlite3.Row
     target = conn()
-    added = {}
-
-    def source_rows(table):
-        try:
-            return source.execute(f'SELECT * FROM "{table}"').fetchall()
-        except sqlite3.Error:
-            return []
-
-    def insert_row(table, row, omit=('id',)):
-        target_cols = {r['name'] for r in target.execute(f'PRAGMA table_info("{table}")')}
-        values = {k: row[k] for k in row.keys() if k not in omit and k in target_cols}
-        if not values:
-            return
-        cols = list(values)
-        target.execute(f'INSERT OR IGNORE INTO "{table}" ({",".join(chr(34)+x+chr(34) for x in cols)}) VALUES ({",".join("?" for _ in cols)})',
-                       [values[k] for k in cols])
-        return target.execute('SELECT changes()').fetchone()[0] == 1
-
     try:
-        target.execute('BEGIN IMMEDIATE')
-        table_names = {r['name'] for r in source.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        source_columns = {table: {r['name'] for r in source.execute(f'PRAGMA table_info("{table}")')} for table in table_names}
-        added_bills = set()
-        bill_id_map = {}
-        for table, key in (('brands', 'name'), ('products', 'sku'), ('customers', 'name'), ('companies', 'name')):
-            added[table] = 0
-            if table not in table_names: continue
-            for row in source_rows(table):
-                added[table] += bool(insert_row(table, row))
-        added['bookers'] = 0
-        booker_map = {}
-        for row in source_rows('bookers'):
-            old_id = row['id']
-            booker_code = row['code'] if 'code' in row.keys() else ''
-            existing = target.execute('SELECT id FROM bookers WHERE LOWER(TRIM(name))=LOWER(TRIM(?)) AND COALESCE(code,\'\')=COALESCE(?,\'\') ORDER BY id LIMIT 1', (row['name'], booker_code)).fetchone()
-            if existing: booker_map[old_id] = existing['id']
-            else:
-                added['bookers'] += bool(insert_row('bookers', row))
-                found = target.execute('SELECT id FROM bookers WHERE LOWER(TRIM(name))=LOWER(TRIM(?)) AND COALESCE(code,\'\')=COALESCE(?,\'\') ORDER BY id DESC LIMIT 1', (row['name'], booker_code)).fetchone()
-                if found: booker_map[old_id] = found['id']
-        added['bills'] = 0
-        for row in source_rows('bills'):
-            exists = target.execute('SELECT id FROM bills WHERE bill_no=?', (row['bill_no'],)).fetchone()
-            if exists:
-                bill_id_map[row['id']] = exists['id']
-            elif insert_row('bills', row):
-                added['bills'] += 1
-                new = target.execute('SELECT id FROM bills WHERE bill_no=?', (row['bill_no'],)).fetchone()
-                if new:
-                    bill_id_map[row['id']] = new['id']
-                    added_bills.add(row['id'])
-        changed_customers = set()
-        for old_bill_id in added_bills:
-            customer_row = source.execute('SELECT customer,address FROM bills WHERE id=?', (old_bill_id,)).fetchone()
-            if customer_row and customer_row['customer']:
-                changed_customers.add((customer_row['customer'], customer_row['address'] or ''))
-        added['sections'] = 0
-        section_map = {}
-        for row in source_rows('sections'):
-            cols = source_columns.get('sections', set())
-            old_booker_id = row['booker_id'] if 'booker_id' in cols else None
-            booker_id = booker_map.get(old_booker_id) if old_booker_id else None
-            company = row['company'] if 'company' in cols else ''
-            target.execute('INSERT OR IGNORE INTO sections(name,company,booker_id) VALUES(?,?,?)', (row['name'], company, booker_id))
-            found = target.execute('SELECT id FROM sections WHERE name=? COLLATE NOCASE AND company=? COLLATE NOCASE', (row['name'], company)).fetchone()
-            if found: section_map[row['id']] = found['id']
-            if target.execute('SELECT changes()').fetchone()[0]: added['sections'] += 1
-        added['outlets'] = 0
-        for row in source_rows('outlets'):
-            old_section_id = row['section_id'] if 'section_id' in row.keys() else None
-            section_id = section_map.get(old_section_id) if old_section_id else None
-            vals = {k: row[k] for k in row.keys() if k not in ('id', 'section_id')}
-            vals['section_id'] = section_id
-            company = row['company'] if 'company' in row.keys() else ''
-            cust_code = row['cust_code'] if 'cust_code' in row.keys() else ''
-            existing = target.execute('SELECT id FROM outlets WHERE LOWER(TRIM(name))=LOWER(TRIM(?)) AND LOWER(TRIM(COALESCE(company,\'\')))=LOWER(TRIM(COALESCE(?,\'\'))) AND COALESCE(cust_code,\'\')=COALESCE(?,\'\')', (row['name'], company, cust_code)).fetchone()
-            if not existing: added['outlets'] += bool(insert_row('outlets', vals, omit=()))
-        added['bill_lines'] = 0
-        for row in source_rows('bill_lines'):
-            if row['bill_id'] not in added_bills:
-                continue
-            vals = {k: row[k] for k in row.keys() if k not in ('id', 'bill_id')}
-            vals['bill_id'] = bill_id_map[row['bill_id']]
-            added['bill_lines'] += bool(insert_row('bill_lines', vals, omit=()))
-        added['app_settings'] = 0
-        for row in source_rows('app_settings'):
-            added['app_settings'] += bool(insert_row('app_settings', row, omit=()))
-        added['sku_packs'] = 0
-        for row in source_rows('sku_packs'):
-            added['sku_packs'] += bool(insert_row('sku_packs', row, omit=()))
-        added['audit_log'] = 0
-        for row in source_rows('audit_log'):
-            vals = {k: row[k] for k in row.keys() if k != 'id'}
-            if vals.get('bill_id') in bill_id_map:
-                vals['bill_id'] = bill_id_map[vals['bill_id']]
-            added['audit_log'] += bool(insert_row('audit_log', vals, omit=()))
-        for customer_name, _address in changed_customers:
-            stats = target.execute('''SELECT COUNT(*) AS cnt, ROUND(COALESCE(SUM(grand_total),0),2) AS spent,
-                COALESCE(MAX(bill_date),'') AS last_dt FROM bills
-                WHERE LOWER(TRIM(customer))=LOWER(TRIM(?)) AND COALESCE(status,'delivered')<>'cancelled' ''',
-                (customer_name,)).fetchone()
-            updated = target.execute('UPDATE customers SET total_bills=?,total_spent=?,last_bill_date=? WHERE name=? COLLATE NOCASE',
-                                     (stats['cnt'], stats['spent'], stats['last_dt'], customer_name))
-            if not updated.rowcount and stats['cnt']:
-                target.execute('INSERT OR IGNORE INTO customers(name,total_bills,total_spent,last_bill_date) VALUES(?,?,?,?)',
-                               (customer_name, stats['cnt'], stats['spent'], stats['last_dt']))
-        target.commit()
+        res = db_merge.merge_databases(
+            staged['path'],
+            target,
+            mode=mode,
+            update_settings=update_settings,
+        )
+        res['safety_backup'] = safety['name']
+        return res
+    except HTTPException:
+        raise
     except Exception as e:
-        target.rollback()
         raise HTTPException(500, f'Merge failed; current data was rolled back. Safety backup: {safety["name"]}. Error: {e}')
     finally:
-        source.close()
         target.close()
         with _staged_import_lock:
             _staged_imports.pop(token, None)
         try: os.remove(staged['path'])
         except OSError: pass
-    return {'ok': True, 'added': added, 'safety_backup': safety['name'], 'policy': 'Existing bills and master records were kept when keys matched; missing data was added.'}
 
 @app.get('/api/backup/download')
 def backup_download(name: str):
@@ -2284,6 +2312,18 @@ def backup_download(name: str):
     if not os.path.isfile(p):
         raise HTTPException(404, 'Backup nahi mila')
     return FileResponse(p, filename=name, media_type='application/octet-stream')
+
+@app.post('/api/backup/save')
+def backup_save_native(payload: dict):
+    name = str((payload or {}).get('name', '')).strip()
+    if not _BK_RE.match(name):
+        raise HTTPException(400, 'Invalid backup file name.')
+    p = os.path.join(BACKUPS_DIR, name)
+    if not os.path.isfile(p):
+        raise HTTPException(404, 'Backup file not found.')
+    with open(p, 'rb') as f:
+        data = f.read()
+    return save_bytes_via_dialog(data, name, 'db', title='Save Database Backup Copy', initial_dir=BACKUPS_DIR, reveal=True)
 
 @app.get('/api/summary')
 def summary():
@@ -4557,16 +4597,41 @@ def read_table(raw):
     return [r for r in data if any(str(x).strip() for x in r)]
 
 
-@app.get('/api/outlets-template')
-def outlets_template():
-    sample = ('Cust Code,Outlet Name,Owner,Phone,Address,Channel,Section,Visit Day,Order Booker,Notes\r\n'
-              'C0100064007,Ali General Store,Ali Khan,03001234567,"Shop 5, Main Bazar, Multan",Retail,Section A,MON,Abdullah Butt,\r\n'
-              'C0100064008,Madina Traders,Usman,03111234567,"Chowk Kumharanwala, Multan",Wholesale,Section B,TUE,Ahtsham Jutt,Cash customer\r\n')
-    return Response(('\ufeff' + sample).encode('utf-8'), media_type='text/csv',
-                    headers={'Content-Disposition': 'attachment; filename="Outlets_Import_Template.csv"'})
+_OUTLET_TEMPLATE_HEADERS = ['Cust Code', 'Outlet Name', 'Owner', 'Phone', 'Address', 'Channel', 'Section', 'Visit Day', 'Order Booker', 'Notes']
+_OUTLET_TEMPLATE_SAMPLES = [
+    ['C0100064007', 'Ali General Store', 'Ali Khan', '03001234567', 'Shop 5, Main Bazar, Gujrat', 'Retail', 'Section A', 'MON', 'Abdullah Butt', ''],
+    ['C0100064008', 'Madina Traders', 'Usman', '03111234567', 'Chowk Tanda, Gujrat', 'Wholesale', 'Section B', 'TUE', 'Ahtsham Jutt', 'Cash customer'],
+]
 
-@app.get('/api/outlets-export')
-def outlets_export():
+def build_outlets_template_file(fmt: str = 'xlsx'):
+    fmt = (fmt or 'xlsx').lower()
+    if fmt == 'csv':
+        buf = StringIO()
+        w = csv.writer(buf)
+        w.writerow(_OUTLET_TEMPLATE_HEADERS)
+        for r in _OUTLET_TEMPLATE_SAMPLES:
+            w.writerow(r)
+        return ('\ufeff' + buf.getvalue()).encode('utf-8'), 'Outlets_Import_Template.csv', 'text/csv; charset=utf-8', 'csv'
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'Outlets Template'
+    ws.append(_OUTLET_TEMPLATE_HEADERS)
+    for r in _OUTLET_TEMPLATE_SAMPLES:
+        ws.append(r)
+    for cell in ws[1]:
+        cell.font = Font(bold=True, color='FFFFFF')
+        cell.fill = PatternFill('solid', fgColor='17365D')
+        cell.alignment = Alignment(vertical='center')
+    ws.freeze_panes = 'A2'
+    for col, width in {'A': 16, 'B': 24, 'C': 16, 'D': 15, 'E': 30, 'F': 12, 'G': 16, 'H': 11, 'I': 18, 'J': 20}.items():
+        ws.column_dimensions[col].width = width
+    out = BytesIO()
+    wb.save(out)
+    return out.getvalue(), 'Outlets_Import_Template.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx'
+
+def build_outlets_export_csv():
     c = conn()
     rows = c.execute('''
         SELECT o.cust_code, o.name, o.address, o.phone, o.channel, o.visit_day, o.notes,
@@ -4577,21 +4642,36 @@ def outlets_export():
         ORDER BY o.name ASC
     ''').fetchall()
     c.close()
-    
     output = StringIO()
     writer = csv.writer(output)
     writer.writerow(['Code', 'Name', 'Address', 'Section', 'Order Booker', 'Company', 'Phone', 'Channel', 'Visit Day', 'Notes'])
     for r in rows:
         writer.writerow([r['cust_code'], r['name'], r['address'], r['section'], r['booker'], r['company'], r['phone'], r['channel'], r['visit_day'], r['notes']])
-    
     csv_bytes = ('\ufeff' + output.getvalue()).encode('utf-8')
     ts = datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
-    return Response(
-        content=csv_bytes,
-        media_type='text/csv; charset=utf-8',
-        headers={'Content-Disposition': f'attachment; filename="outlets_export_{ts}.csv"'}
-    )
+    return csv_bytes, f"outlets_export_{ts}.csv"
 
+@app.get('/api/outlets-template')
+def outlets_template(format: str = 'xlsx'):
+    data, filename, media_type, _ext = build_outlets_template_file(format)
+    return Response(data, media_type=media_type, headers={'Content-Disposition': f'attachment; filename="{filename}"'})
+
+@app.post('/api/outlets-template/save')
+def save_outlets_template(payload: dict = None):
+    fmt = str((payload or {}).get('format', 'xlsx')).lower()
+    data, filename, _media, ext = build_outlets_template_file(fmt)
+    return save_bytes_via_dialog(data, filename, ext, title='Save Outlets Import Template', reveal=True)
+
+@app.get('/api/outlets-export')
+def outlets_export():
+    csv_bytes, filename = build_outlets_export_csv()
+    return Response(content=csv_bytes, media_type='text/csv; charset=utf-8',
+                    headers={'Content-Disposition': f'attachment; filename="{filename}"'})
+
+@app.post('/api/outlets-export/save')
+def save_outlets_export():
+    csv_bytes, filename = build_outlets_export_csv()
+    return save_bytes_via_dialog(csv_bytes, filename, 'csv', title='Save Outlets Directory CSV', reveal=True)
 
 @app.post('/api/outlets-import')
 async def import_outlets(request: Request, mode: str = 'skip', company: str = ''):
@@ -5064,6 +5144,56 @@ async def upload_recovery_format(request: Request):
         traceback.print_exc()
         return JSONResponse({'success': False, 'detail': f"Recovery formatting error: {str(e)}", 'error': str(e)}, status_code=400)
 
+def _sanitize_relocate_target(raw_target: str):
+    """Validate and safely scope master storage relocation paths away from drive/system roots."""
+    text = (raw_target or '').strip().strip('"').strip("'")
+    if not text:
+        return '', 'Target storage folder cannot be empty.'
+    if len(text) == 2 and text[1] == ':' and text[0].isalpha():
+        text += '\\'
+    if not os.path.isabs(text):
+        return '', 'Target storage folder must be an absolute path.'
+    path = os.path.normpath(text)
+    drive, tail = os.path.splitdrive(path)
+    if drive and not path.startswith('\\\\') and not os.path.exists(drive + '\\'):
+        return '', f'Drive "{drive}" does not exist or is not accessible.'
+
+    norm_case = os.path.normcase(path)
+    for env_key in ('SystemRoot', 'WINDIR', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'PROGRAMDATA'):
+        val = os.environ.get(env_key, '').strip()
+        if val:
+            sys_norm = os.path.normcase(os.path.normpath(val))
+            if norm_case == sys_norm or norm_case.startswith(sys_norm + os.sep):
+                return '', 'Cannot store WT Tools data inside Windows system or Program Files folders.'
+
+    app_norm = os.path.normcase(os.path.normpath(APP_DIR))
+    if norm_case == app_norm:
+        return '', 'Cannot store relocated master data inside the WT Tools application executable folder.'
+
+    home = os.path.expanduser('~')
+    protected = {
+        os.path.normcase(os.path.normpath(p))
+        for p in (
+            home,
+            os.path.dirname(home) if home else '',
+            os.environ.get('APPDATA', ''),
+            os.environ.get('LOCALAPPDATA', ''),
+            os.environ.get('OneDrive', ''),
+            os.path.join(home, 'Downloads') if home else '',
+            os.path.join(os.environ.get('OneDrive', ''), 'Downloads') if os.environ.get('OneDrive', '') else '',
+            str(rec.get_windows_documents_folder()),
+            os.path.join(home, 'Desktop') if home else '',
+            os.path.join(os.environ.get('OneDrive', ''), 'Desktop') if os.environ.get('OneDrive', '') else '',
+        )
+        if p and str(p).strip()
+    }
+    is_unc_root = path.startswith('\\\\') and len([p for p in path.lstrip('\\').split('\\') if p]) <= 2
+    if tail in ('', '\\', '/') or is_unc_root or norm_case in protected:
+        if os.path.basename(path).lower() not in ('waseem_traders', 'wt_tools', 'wt_tools_data'):
+            path = os.path.normpath(os.path.join(path, 'Waseem_Traders'))
+    return path, ''
+
+
 @app.post('/api/settings/relocate-data')
 async def relocate_data_folder(request: Request):
     global DOCS_DIR, INVOICES_DIR, RECOVERY_DIR, EXPORTS_DIR, BACKUPS_DIR, DATA_DIR, DB, AUTH_FILE
@@ -5080,6 +5210,9 @@ async def relocate_data_folder(request: Request):
         if not picked:
             return {'cancelled': True, 'ok': False, 'success': False}
         target = picked.strip()
+    target, target_err = _sanitize_relocate_target(target)
+    if target_err:
+        raise HTTPException(400, target_err)
     if not check_dir_writable(target):
         raise HTTPException(400, f'Target directory "{target}" is not writable or inaccessible')
 
@@ -5100,14 +5233,15 @@ async def relocate_data_folder(request: Request):
         c = conn()
         count_before = c.execute("SELECT COUNT(*) FROM bills").fetchone()[0]
         c.close()
-        shutil.copy2(DB, new_db)
+        if not (os.path.exists(new_db) and os.path.samefile(DB, new_db)):
+            shutil.copy2(DB, new_db)
         c2 = sqlite3.connect(new_db)
         count_after = c2.execute("SELECT COUNT(*) FROM bills").fetchone()[0]
         c2.close()
         if count_before != count_after:
             raise HTTPException(500, 'Database copy verification failed count check')
 
-    if os.path.exists(AUTH_FILE):
+    if os.path.exists(AUTH_FILE) and not (os.path.exists(new_auth) and os.path.samefile(AUTH_FILE, new_auth)):
         shutil.copy2(AUTH_FILE, new_auth)
 
     with open(CONFIG_STORAGE_FILE, 'w', encoding='utf-8') as f:
@@ -5123,6 +5257,10 @@ async def relocate_data_folder(request: Request):
     AUTH_FILE = new_auth
     try:
         rec.DEFAULT_BASE_DIR = Path(new_recovery_dir)
+    except Exception:
+        pass
+    try:
+        paths.sync_autopilot_paths(target)
     except Exception:
         pass
 

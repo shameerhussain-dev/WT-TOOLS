@@ -284,6 +284,8 @@ class BotWorker:
             time.sleep(1)
 
         try:
+            if self.bot and self.bot.base_url.rstrip("/") != base_url.rstrip("/"):
+                self.bot.base_url = base_url.rstrip("/")
             if not self.bot or not self.bot.page or self.bot.page.is_closed():
                 self._cleanup_bot()
                 self.bridge.log_to_ui(f"[Step 1] Opening browser window to {base_url}...", "info")
@@ -606,11 +608,51 @@ class ModernBridge:
         self.hub = _EventHub()
         self.current_file: str = ""
         self.selected_column: str = "Payments (PKR)"
+        self.target_env: str = self._load_saved_target_env()
         self.metadata: Dict[str, Any] = {}
         self.entries: List[Dict[str, Any]] = []
         self.available_columns: List[str] = ["Payments (PKR)", "Remaining (PKR)", "Auto Detect"]
         self.mock_server_running: bool = False
         self.worker = BotWorker(self)
+
+    def _load_saved_target_env(self) -> str:
+        try:
+            if os.path.isfile(paths.AUTOPILOT_PREFS):
+                with open(paths.AUTOPILOT_PREFS, "r", encoding="utf-8") as f:
+                    data = json.load(f) or {}
+                env = str(data.get("target_env", "")).strip().lower()
+                if env in ("test", "live"):
+                    return env
+        except Exception:
+            pass
+        return "test"
+
+    def _save_target_env(self, env: str) -> str:
+        clean = str(env or "").strip().lower()
+        if clean not in ("test", "live"):
+            clean = "test"
+        self.target_env = clean
+        try:
+            os.makedirs(os.path.dirname(paths.AUTOPILOT_PREFS), exist_ok=True)
+            prefs = {}
+            if os.path.isfile(paths.AUTOPILOT_PREFS):
+                try:
+                    with open(paths.AUTOPILOT_PREFS, "r", encoding="utf-8") as f:
+                        prefs = json.load(f) or {}
+                except Exception:
+                    prefs = {}
+            prefs["target_env"] = clean
+            tmp = paths.AUTOPILOT_PREFS + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(prefs, f, indent=2)
+            os.replace(tmp, paths.AUTOPILOT_PREFS)
+        except Exception:
+            pass
+        return clean
+
+    def set_target_env(self, env: str) -> Dict[str, Any]:
+        saved = self._save_target_env(env)
+        return {"success": True, "target_env": saved}
 
     def log_to_ui(self, message: str, level: str = "info"):
         self.hub.push("log", message=str(message), level=level)
@@ -655,6 +697,7 @@ class ModernBridge:
             "file_path": self.current_file,
             "metadata": self.metadata,
             "selected_column": self.selected_column,
+            "target_env": self.target_env,
             "available_columns": self.available_columns,
             "entries": self.entries,
             "dynamic_prompt": dynamic_prompt,
@@ -753,13 +796,15 @@ class ModernBridge:
 
     def open_browser(self, env: str, section_id: str) -> Dict[str, Any]:
         """Trigger Step 1: Open browser window and monitor sign-in / navigation."""
-        accepted = self.worker.enqueue_open_browser(env, section_id)
+        clean_env = self._save_target_env(env)
+        accepted = self.worker.enqueue_open_browser(clean_env, section_id)
         if not accepted:
             return {"success": False, "error": "Browser open already in progress or automation running"}
         return {"success": True}
 
     def start_automation(self, env: str, section_id: str, delay: float, amount_col: str) -> Dict[str, Any]:
         """Trigger Step 2: Start automation on active page or navigate if needed."""
+        clean_env = self._save_target_env(env)
         if not self.current_file:
             return {"success": False, "error": "No report file loaded. Please click 'Browse File...' to select an Excel or CSV file."}
 
@@ -771,7 +816,7 @@ class ModernBridge:
             return {"success": False, "error": f"Queue has 0 entries for column '{self.selected_column}'. Please select a column with valid amounts or fill payments."}
 
         accepted = self.worker.enqueue_start_automation({
-            "env": env,
+            "env": clean_env,
             "section_id": section_id,
             "delay": delay,
             "amount_col": self.selected_column,
@@ -785,6 +830,7 @@ class ModernBridge:
 
     def resume_automation(self, env: str, section_id: str, delay: float, amount_col: str) -> Dict[str, Any]:
         """Resume an interrupted batch using the saved checkpoint journal."""
+        clean_env = self._save_target_env(env)
         if not self.current_file:
             return {"success": False, "error": "No report file loaded. Please click 'Browse File...' to select an Excel or CSV file."}
 
@@ -796,7 +842,7 @@ class ModernBridge:
             return {"success": False, "error": f"Queue has 0 entries for column '{self.selected_column}'. Please select a column with valid amounts."}
 
         accepted = self.worker.enqueue_start_automation({
-            "env": env,
+            "env": clean_env,
             "section_id": section_id,
             "delay": delay,
             "amount_col": self.selected_column,
@@ -810,6 +856,7 @@ class ModernBridge:
 
     def restart_automation(self, env: str, section_id: str, delay: float, amount_col: str) -> Dict[str, Any]:
         """Restart from zero: drop the saved checkpoint, reset all progress, run the whole list again."""
+        clean_env = self._save_target_env(env)
         if self.worker.is_running:
             return {"success": False, "error": "Automation is already running. Stop it first."}
         if not self.current_file:
@@ -825,7 +872,7 @@ class ModernBridge:
         BatchRecoveryJournal(self.current_file).clear_checkpoint()
 
         accepted = self.worker.enqueue_start_automation({
-            "env": env,
+            "env": clean_env,
             "section_id": section_id,
             "delay": delay,
             "amount_col": self.selected_column,
@@ -940,7 +987,7 @@ _bridge_lock = threading.Lock()
 
 # Only these methods may be called from the browser.
 ALLOWED_METHODS = {
-    "get_current_state", "browse_file", "load_file", "change_amount_column", "start_mock_server",
+    "get_current_state", "browse_file", "load_file", "change_amount_column", "set_target_env", "start_mock_server",
     "open_browser", "start_automation", "resume_automation", "restart_automation",
     "discard_checkpoint", "toggle_pause", "stop_automation", "export_audit_report",
     "apply_ai_payments", "create_sample_template", "get_events",

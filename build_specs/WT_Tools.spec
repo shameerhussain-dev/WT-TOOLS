@@ -11,9 +11,6 @@ added_datas = [
     (os.path.join(suite_dir, 'static'), 'static'),
     (os.path.join(suite_dir, 'fonts'), 'fonts'),
     (os.path.join(suite_dir, 'autopilot'), 'autopilot'),
-    (os.path.join(suite_dir, 'manual_biller.db'), '.'),
-    (os.path.join(suite_dir, 'admin_auth.json'), '.'),
-    (os.path.join(suite_dir, 'formator_config.json'), '.'),
 ]
 
 hidden_imports = [
@@ -38,6 +35,7 @@ hidden_imports = [
     'playwright',
     'playwright.sync_api',
     'paths',
+    'db_merge',
     'autopilot_service',
     'autopilot_routes',
     'epr_bot',

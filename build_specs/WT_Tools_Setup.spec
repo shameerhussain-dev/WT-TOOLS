@@ -28,6 +28,7 @@ a = Analysis(
         'tkinter.filedialog',
         'tkinter.messagebox',
         'tkinter.scrolledtext',
+        'tkinter.simpledialog',
         'winreg',
         'sqlite3',
         'ctypes.wintypes',

@@ -1,4 +1,4 @@
-# WT Tools — Waseem Traders Business & Distribution POS Suite (v1.3.1)
+# WT Tools — Waseem Traders Business & Distribution POS Suite (v1.3.3)
 
 **WT Tools** is a unified, offline-first Windows desktop business suite built for wholesale distribution operations (**Waseem Traders Tanda**). It combines fast invoicing, thermal & A4 PDF printing, bill delivery & audit lifecycle management, distribution CRM, product/pack-size pricing & tonnage analytics, automated Salesman Recovery Excel formatting, and **Recovery AutoPilot** (Playwright-powered ERP payment entry) inside a single native `pywebview` desktop application.
 

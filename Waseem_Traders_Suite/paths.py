@@ -56,16 +56,15 @@ else:
 
 os.makedirs(OUTPUT_ROOT, exist_ok=True)
 
-# Data Dir (Database, auth, settings)
+# Data Dir (Database, auth, settings) — aligned with app.py (%LOCALAPPDATA%/WT_Tools/Data)
 def _resolve_data_dir() -> str:
     env = os.environ.get('WT_DATA_DIR', '').strip()
     if env and check_dir_writable(env):
         return os.path.abspath(env)
     if _custom:
         return os.path.join(_custom, 'Data')
-    if check_dir_writable(EXE_DIR):
-        return EXE_DIR
-    return os.path.join(OUTPUT_ROOT, 'Data')
+    local_app = os.environ.get('LOCALAPPDATA') or os.path.expanduser('~')
+    return os.path.join(local_app, 'WT_Tools', 'Data')
 
 DATA_DIR = _resolve_data_dir()
 os.makedirs(DATA_DIR, exist_ok=True)
@@ -75,6 +74,7 @@ AUTOPILOT_DIR = os.path.join(RES_DIR, 'autopilot')
 AUTOPILOT_DATA = os.path.join(DATA_DIR, 'autopilot')
 BROWSER_PROFILE = os.path.join(AUTOPILOT_DATA, 'browser_profile')
 SIGNIN_HISTORY = os.path.join(AUTOPILOT_DATA, 'signin_history.json')
+AUTOPILOT_PREFS = os.path.join(AUTOPILOT_DATA, 'autopilot_prefs.json')
 AUTOPILOT_REPORTS = os.path.join(OUTPUT_ROOT, 'AutoPilot_Reports')
 os.makedirs(AUTOPILOT_DATA, exist_ok=True)
 os.makedirs(AUTOPILOT_REPORTS, exist_ok=True)
@@ -82,3 +82,18 @@ os.makedirs(AUTOPILOT_REPORTS, exist_ok=True)
 # Logs dir
 LOGS_DIR = os.path.join(DATA_DIR, 'logs')
 os.makedirs(LOGS_DIR, exist_ok=True)
+
+
+def sync_autopilot_paths(base_root: str) -> None:
+    """Update runtime OUTPUT_ROOT / DATA_DIR / AutoPilot paths after storage relocation."""
+    global OUTPUT_ROOT, DATA_DIR, AUTOPILOT_DATA, BROWSER_PROFILE, SIGNIN_HISTORY, AUTOPILOT_PREFS, AUTOPILOT_REPORTS, LOGS_DIR
+    OUTPUT_ROOT = os.path.normpath(base_root)
+    DATA_DIR = os.path.join(OUTPUT_ROOT, 'Data')
+    AUTOPILOT_DATA = os.path.join(DATA_DIR, 'autopilot')
+    BROWSER_PROFILE = os.path.join(AUTOPILOT_DATA, 'browser_profile')
+    SIGNIN_HISTORY = os.path.join(AUTOPILOT_DATA, 'signin_history.json')
+    AUTOPILOT_PREFS = os.path.join(AUTOPILOT_DATA, 'autopilot_prefs.json')
+    AUTOPILOT_REPORTS = os.path.join(OUTPUT_ROOT, 'AutoPilot_Reports')
+    LOGS_DIR = os.path.join(DATA_DIR, 'logs')
+    for _d in (OUTPUT_ROOT, DATA_DIR, AUTOPILOT_DATA, AUTOPILOT_REPORTS, LOGS_DIR):
+        os.makedirs(_d, exist_ok=True)

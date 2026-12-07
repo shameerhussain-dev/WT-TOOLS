@@ -42,7 +42,7 @@ logger = logging.getLogger("EPRBot")
 LOGIN_ASSIST_JS = r"""
 (() => {
   if (window.top !== window) return;
-  const run = async () => {
+  const attach = async () => {
     try {
       const pw = document.querySelector("input[type='password']");
       if (!pw || window.__eprAssist) return;
@@ -50,12 +50,26 @@ LOGIN_ASSIST_JS = r"""
       const em = scope.querySelector("input[type='email'],input[name='email'],input[name='username'],input[name='login'],input[type='text']");
       if (!em) return;
       window.__eprAssist = true;
+
+      // Allow Chrome/Edge built-in Password Manager & Autofill to save and fill credentials
+      try {
+        if (pw.form) pw.form.setAttribute('autocomplete', 'on');
+        if (em.getAttribute('autocomplete') === 'off') em.setAttribute('autocomplete', 'username');
+        if (pw.getAttribute('autocomplete') === 'off') pw.setAttribute('autocomplete', 'current-password');
+      } catch (e) {}
+
       let list = [];
       try { if (typeof window.__eprGetEmails === 'function') list = await window.__eprGetEmails(); } catch (e) {}
       if (list && list.length) {
-        const dl = document.createElement('datalist'); dl.id = '__epr_emails';
+        let dl = document.getElementById('__epr_emails');
+        if (!dl) {
+          dl = document.createElement('datalist');
+          dl.id = '__epr_emails';
+          document.body.appendChild(dl);
+        }
+        dl.innerHTML = '';
         list.forEach(v => { const o = document.createElement('option'); o.value = v; dl.appendChild(o); });
-        document.body.appendChild(dl); em.setAttribute('list', '__epr_emails');
+        em.setAttribute('list', '__epr_emails');
         if (!em.value) {
           em.value = list[0];
           em.dispatchEvent(new Event('input', {bubbles: true}));
@@ -63,13 +77,35 @@ LOGIN_ASSIST_JS = r"""
           try { pw.focus(); } catch (e) {}
         }
       }
-      const save = () => { try { const v = (em.value || '').trim(); if (v && typeof window.__eprRememberLogin === 'function') window.__eprRememberLogin(v); } catch (e) {} };
-      scope.addEventListener('submit', save, true);
-      pw.addEventListener('keydown', ev => { if (ev.key === 'Enter') save(); }, true);
-      scope.querySelectorAll("button[type='submit'],input[type='submit']").forEach(b => b.addEventListener('click', save, true));
+
+      let lastSaved = '';
+      let saveTimer = null;
+      const saveNow = () => {
+        try {
+          const v = (em.value || '').trim();
+          if (v && v !== lastSaved && typeof window.__eprRememberLogin === 'function') {
+            lastSaved = v;
+            window.__eprRememberLogin(v);
+          }
+        } catch (e) {}
+      };
+      // Save before form submit navigates away (input debounce + blur/change + submit)
+      em.addEventListener('input', () => { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 350); }, true);
+      em.addEventListener('change', saveNow, true);
+      em.addEventListener('blur', saveNow, true);
+      scope.addEventListener('submit', saveNow, true);
+      pw.addEventListener('keydown', ev => { if (ev.key === 'Enter') saveNow(); }, true);
+      scope.querySelectorAll("button[type='submit'],input[type='submit']").forEach(b => b.addEventListener('click', saveNow, true));
     } catch (e) {}
   };
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run); else run();
+  const boot = () => {
+    attach();
+    try {
+      const obs = new MutationObserver(() => { if (!window.__eprAssist) attach(); });
+      obs.observe(document.documentElement || document.body, {childList: true, subtree: true});
+    } catch (e) {}
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();
 """
 
@@ -200,19 +236,60 @@ class EPRBot:
             except Exception:
                 pass
 
-    def _purge_orphaned_browser_processes(self):
-        """Purge lingering orphaned Chrome/Chromium processes holding our profile locked."""
+    def _purge_orphaned_browser_processes(self, force_kill: bool = False):
+        """Gracefully close orphaned Chrome/Edge processes holding our exact user_data_dir locked."""
         if sys.platform == "win32":
             try:
-                dirname = os.path.basename(self.user_data_dir)
-                cmd = f"Get-CimInstance Win32_Process -Filter \"name = 'chrome.exe' or name = 'msedge.exe'\" | Where-Object {{ $_.CommandLine -like '*{dirname}*' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}"
-                subprocess.run(["powershell", "-NoProfile", "-Command", cmd], capture_output=True, timeout=5)
-                time.sleep(0.3)
+                norm_dir = os.path.normpath(self.user_data_dir).replace("'", "''")
+                if force_kill:
+                    cmd = (
+                        f"Get-CimInstance Win32_Process -Filter \"name = 'chrome.exe' or name = 'msedge.exe'\" "
+                        f"| Where-Object {{ $_.CommandLine -like '*{norm_dir}*' }} "
+                        f"| ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}"
+                    )
+                else:
+                    # Ask main window to close gracefully first so SQLite flushes Login Data & Cookies
+                    cmd = (
+                        f"Get-CimInstance Win32_Process -Filter \"name = 'chrome.exe' or name = 'msedge.exe'\" "
+                        f"| Where-Object {{ $_.CommandLine -like '*{norm_dir}*' }} "
+                        f"| ForEach-Object {{ $p = Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue; "
+                        f"if ($p -and $p.MainWindowHandle -ne 0) {{ $null = $p.CloseMainWindow() }} }}"
+                    )
+                subprocess.run(["powershell", "-NoProfile", "-Command", cmd], capture_output=True, timeout=6)
+                time.sleep(0.8 if not force_kill else 0.3)
             except Exception:
                 pass
 
+    def _ensure_profile_password_prefs(self):
+        """Ensure Chrome/Edge persistent profile keeps Password Manager & credential saving enabled."""
+        try:
+            default_dir = os.path.join(self.user_data_dir, "Default")
+            os.makedirs(default_dir, exist_ok=True)
+            pref_path = os.path.join(default_dir, "Preferences")
+            prefs = {}
+            if os.path.isfile(pref_path):
+                try:
+                    with open(pref_path, "r", encoding="utf-8") as f:
+                        prefs = json.load(f) or {}
+                except Exception:
+                    prefs = {}
+            prefs["credentials_enable_service"] = True
+            prefs["credentials_enable_autosignin"] = True
+            prof = prefs.get("profile")
+            if not isinstance(prof, dict):
+                prof = {}
+            prof["password_manager_enabled"] = True
+            prof["password_manager_leak_detection"] = False
+            prefs["profile"] = prof
+            tmp = pref_path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(prefs, f)
+            os.replace(tmp, pref_path)
+        except Exception as e:
+            logger.debug(f"Could not write profile preferences: {e}")
+
     def start_browser(self) -> Page:
-        """Launch browser with persistent profile so login state is saved."""
+        """Launch browser with persistent profile so login state, cookies, and saved passwords persist."""
         if self.page and not self.page.is_closed():
             return self.page
             
@@ -233,7 +310,7 @@ class EPRBot:
 
         self.log(f"Launching browser with profile: {self.user_data_dir}...")
         os.makedirs(self.user_data_dir, exist_ok=True)
-        self._purge_orphaned_browser_processes()
+        self._ensure_profile_password_prefs()
         
         # Clean stale Chromium lockfiles if unowned
         for lock_name in ["lockfile", "SingletonLock", "SingletonCookie", "SingletonSocket"]:
@@ -246,21 +323,25 @@ class EPRBot:
 
         launch_args = [
             "--start-maximized",
-            "--test-type",
             "--disable-infobars",
             "--disable-blink-features=AutomationControlled",
             "--disable-background-timer-throttling",
             "--disable-backgrounding-occluded-windows",
             "--disable-renderer-backgrounding",
-            # keep the HTTP cache tiny so an old cached login page / CSRF token is never reused
+            # Keep HTTP cache tiny so old CSRF login HTML is never served, while Cookies/Login Data persist
             "--disk-cache-size=1",
             "--media-cache-size=1",
-            "--disable-application-cache"
+        ]
+        ignore_args = [
+            "--no-sandbox",
+            "--enable-automation",
+            "--password-store=basic",
+            "--use-mock-keychain",
         ]
 
         self.playwright = sync_playwright().start()
         
-        # Try launch with channel='chrome', fallback to bundled chromium, fallback to alternate profile if locked
+        # Try launch with channel='chrome', fallback to msedge, then bundled chromium
         try:
             self.context = self.playwright.chromium.launch_persistent_context(
                 user_data_dir=self.user_data_dir,
@@ -269,11 +350,12 @@ class EPRBot:
                 slow_mo=self.slow_mo,
                 viewport={"width": 1366, "height": 768},
                 args=launch_args,
-                ignore_default_args=["--no-sandbox"]
+                ignore_default_args=ignore_args
             )
         except Exception as e:
             self.log(f"Chrome launch attempt: {e}", "warning")
-            self._purge_orphaned_browser_processes()
+            # Graceful close first, force only if still locked
+            self._purge_orphaned_browser_processes(force_kill=False)
             for lock_name in ["lockfile", "SingletonLock", "SingletonCookie", "SingletonSocket"]:
                 lp = os.path.join(self.user_data_dir, lock_name)
                 try:
@@ -292,7 +374,7 @@ class EPRBot:
                         slow_mo=self.slow_mo,
                         viewport={"width": 1366, "height": 768},
                         args=launch_args,
-                        ignore_default_args=["--no-sandbox"]
+                        ignore_default_args=ignore_args
                     )
                     self.log("Google Chrome not found - using Microsoft Edge instead.", "warning")
                 except Exception as e_edge:
@@ -300,17 +382,18 @@ class EPRBot:
                     self.context = None
             if self.context is None:
                 try:
+                    self._purge_orphaned_browser_processes(force_kill=True)
                     self.context = self.playwright.chromium.launch_persistent_context(
                         user_data_dir=self.user_data_dir,
                         headless=self.headless,
                         slow_mo=self.slow_mo,
                         viewport={"width": 1366, "height": 768},
                         args=launch_args,
-                        ignore_default_args=["--no-sandbox"]
+                        ignore_default_args=ignore_args
                     )
                 except Exception as e2:
                     self.log(f"Profile locked by another process. Launching with fallback profile: {e2}", "warning")
-                    alt_dir = f"{self.user_data_dir}_temp_{int(time.time())}"
+                    alt_dir = f"{self.user_data_dir}_fallback"
                     os.makedirs(alt_dir, exist_ok=True)
                     self.context = self.playwright.chromium.launch_persistent_context(
                         user_data_dir=alt_dir,
@@ -318,7 +401,7 @@ class EPRBot:
                         slow_mo=self.slow_mo,
                         viewport={"width": 1366, "height": 768},
                         args=launch_args,
-                        ignore_default_args=["--no-sandbox"]
+                        ignore_default_args=ignore_args
                     )
 
         # Inject stealth context script
@@ -470,8 +553,8 @@ class EPRBot:
         except Exception as e:
             logger.debug(f"cache clear skipped: {e}")
 
-    def clear_site_cookies(self):
-        """Remove only this website's cookies (stale laravel_session / XSRF-TOKEN). Other sites keep theirs."""
+    def clear_site_cookies(self, only_session: bool = True):
+        """Remove stale session/CSRF cookies for this site while preserving Remember-Me & other site cookies."""
         host = self._site_host()
         if not self.context or not host:
             return
@@ -479,9 +562,15 @@ class EPRBot:
             keep = []
             for c in self.context.cookies():
                 d = (c.get("domain") or "").lstrip(".").lower()
+                cname = (c.get("name") or "").lower()
                 same = bool(d) and (host == d or host.endswith("." + d) or d.endswith("." + host))
                 if not same:
                     keep.append(c)
+                elif only_session:
+                    # Keep persistent remember-me cookies; drop volatile CSRF/session tokens
+                    is_volatile = any(k in cname for k in ("session", "xsrf", "csrf", "phpsessid")) and "remember" not in cname
+                    if not is_volatile:
+                        keep.append(c)
             self.context.clear_cookies()
             if keep:
                 self.context.add_cookies(keep)
@@ -527,8 +616,8 @@ class EPRBot:
             return False
 
     def open_login_fresh(self):
-        """Wipe stale cache + this site's cookies and load a brand-new login page."""
-        self.clear_site_cookies()
+        """Wipe stale volatile session/CSRF cookies + cache and load a fresh login page (preserving Remember-Me)."""
+        self.clear_site_cookies(only_session=True)
         self._goto_nocache(f"{self.base_url}/login")
         self._login_loaded_at = time.time()
         self._sleep(0.5)
@@ -536,8 +625,8 @@ class EPRBot:
     def prepare_session(self) -> str:
         """Called by Step 1. Returns 'logged_in', 'login' (fresh login page ready) or 'unknown'.
 
-        1. Clears cache.  2. Opens the site: if the saved session still works, it is kept (no sign-in needed).
-        3. If the site shows the login form / a 419 page, the stale cookies are wiped and a fresh login page loads.
+        1. Clears HTTP cache. 2. Opens the site: if the saved session / Remember-Me works, keeps it.
+        3. Only wipes volatile session cookies if a 419 Page Expired error is detected.
         """
         self._cdp_clear_cache()
         self._goto_nocache(self.base_url)
@@ -545,9 +634,12 @@ class EPRBot:
         p = self.get_active_page()
         url = self._live_url(p) if p else ""
         expired = bool(p) and self._is_419_page(p)
-        if self._is_login_url(url) or expired or (p and self._login_form_visible(p)):
-            self.log("Old session / cache was stale - cleared it and loaded a fresh login page.", "info")
+        if expired:
+            self.log("Old session / cache was stale (419) - cleared volatile cookies and loaded a fresh login page.", "info")
             self.open_login_fresh()
+            return "login"
+        if self._is_login_url(url) or (p and self._login_form_visible(p)):
+            self._login_loaded_at = time.time()
             return "login"
         if self.is_logged_in():
             self.log("Saved session still valid - no sign-in needed.", "success")

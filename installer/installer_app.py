@@ -44,7 +44,7 @@ except ImportError:
 APP_NAME = "WT Tools"
 APP_DISPLAY_NAME = "WT Tools - Business Suite"
 APP_PUBLISHER = "Waseem Traders Tanda"
-APP_VERSION = "1.3.1"
+APP_VERSION = "1.3.3"
 APP_PHONE = "0533586756"
 UNINSTALL_REG_SUBKEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\WT_Tools"
 WEBVIEW2_GUID = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
@@ -155,7 +155,8 @@ def get_default_data_dir(storage_cfg_path: Optional[str] = None) -> Tuple[str, b
     existing = read_existing_data_dir(storage_cfg_path)
     if existing:
         return existing, True
-    return os.path.normpath(os.path.join(get_windows_documents_folder(), "Waseem_Traders")), False
+    local_app = os.environ.get("LOCALAPPDATA", os.path.expanduser("~"))
+    return os.path.normpath(os.path.join(local_app, "WT_Tools")), False
 
 
 def get_base_dirs() -> Tuple[str, str]:
@@ -190,21 +191,106 @@ def normalize_dest_dir(raw: str) -> str:
     return os.path.normpath(path)
 
 
+WT_DATA_SUBDIRS = ("Data", "Invoices", "Recovery_Reports", "Exports", "Backups", "AutoPilot_Reports")
+WT_DATA_FILES = (
+    "manual_biller.db",
+    "manual_biller.db-wal",
+    "manual_biller.db-shm",
+    "admin_auth.json",
+    "formator_config.json",
+    "storage_location.json",
+)
+
+
+def _is_drive_or_unc_root(path: str) -> bool:
+    norm = os.path.normpath(path)
+    drive, tail = os.path.splitdrive(norm)
+    if tail in ("", "\\", "/"):
+        return True
+    # UNC root like \\server\share
+    if norm.startswith("\\\\"):
+        parts = [p for p in norm.lstrip("\\").split("\\") if p]
+        if len(parts) <= 2:
+            return True
+    return False
+
+
+def _is_forbidden_system_dir(path: str) -> bool:
+    norm = os.path.normcase(os.path.normpath(path))
+    for env_key in ("SystemRoot", "WINDIR", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "PROGRAMDATA"):
+        val = os.environ.get(env_key, "").strip()
+        if val:
+            sys_norm = os.path.normcase(os.path.normpath(val))
+            if norm == sys_norm or norm.startswith(sys_norm + os.sep):
+                return True
+    return False
+
+
+def _get_protected_roots() -> List[str]:
+    roots: List[str] = []
+    home = os.path.expanduser("~")
+    candidates = [
+        home,
+        os.path.dirname(home) if home else "",
+        os.environ.get("APPDATA", ""),
+        os.environ.get("LOCALAPPDATA", ""),
+        os.environ.get("OneDrive", ""),
+        os.environ.get("TEMP", ""),
+        os.environ.get("TMP", ""),
+        os.path.join(home, "Downloads") if home else "",
+        os.path.join(os.environ.get("OneDrive", ""), "Downloads") if os.environ.get("OneDrive", "") else "",
+        get_windows_documents_folder(),
+        get_windows_desktop_folder(),
+        get_windows_startmenu_programs_folder(all_users=False),
+        get_windows_startmenu_programs_folder(all_users=True),
+    ]
+    for env_key in ("SystemRoot", "WINDIR", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "PROGRAMDATA"):
+        candidates.append(os.environ.get(env_key, ""))
+    for c in candidates:
+        c = (c or "").strip()
+        if c:
+            roots.append(os.path.normcase(os.path.normpath(c)))
+    return roots
+
+
+def is_protected_system_or_root_path(path: str) -> bool:
+    """Returns True if path is a drive/UNC root, Windows system dir, or user profile/shell root."""
+    if not path or not str(path).strip():
+        return True
+    norm = os.path.normpath(str(path).strip())
+    if _is_drive_or_unc_root(norm) or _is_forbidden_system_dir(norm):
+        return True
+    return os.path.normcase(norm) in set(_get_protected_roots())
+
+
 def validate_data_dir(raw: str) -> Tuple[str, str]:
-    """Validates data folder path. Returns (normalized_path, error_msg)."""
+    """Validates and safely scopes data folder path. Returns (normalized_path, error_msg)."""
     text = (raw or "").strip().strip('"').strip("'")
     if not text:
         return "", "Data storage folder cannot be empty."
     if len(text) == 2 and text[1] == ":" and text[0].isalpha():
         text += "\\"
     if not os.path.isabs(text):
-        return "", "Data storage folder must be an absolute path (e.g. D:\\Waseem_Traders)."
+        return "", "Data storage folder must be an absolute path (e.g. D:\\WT_Tools_Data)."
     path = os.path.normpath(text)
     drive, tail = os.path.splitdrive(path)
     if any(ch in tail for ch in '<>"|?*'):
         return "", "Data storage folder contains invalid Windows path characters."
     if drive and not path.startswith("\\\\") and not os.path.exists(drive + "\\"):
         return "", f"Drive '{drive}' does not exist or is not accessible."
+    if _is_forbidden_system_dir(path):
+        return "", "Cannot store business data inside a Windows system or Program Files folder."
+    # Never store WT Tools data directly at a drive root or shared user shell folder (e.g. D:\ or Documents)
+    if is_protected_system_or_root_path(path):
+        base = os.path.basename(path).lower()
+        if base not in ("wt_tools", "wt_tools_data", "waseem_traders"):
+            if os.path.isdir(os.path.join(path, "Waseem_Traders")):
+                path = os.path.join(path, "Waseem_Traders")
+            elif os.path.isdir(os.path.join(path, "WT_Tools")):
+                path = os.path.join(path, "WT_Tools")
+            else:
+                path = os.path.join(path, "WT_Tools_Data")
+            path = os.path.normpath(path)
     return path, ""
 
 
@@ -980,6 +1066,79 @@ def run_install_pipeline(
     }
 
 
+def _purge_wt_data_safely(data_root: str, log: Callable[[str], None] = lambda m: None) -> None:
+    """
+    Safely deletes ONLY WT Tools-owned files/subfolders inside data_root.
+    Never calls shutil.rmtree() on data_root itself, making it impossible to wipe a drive
+    or unrelated user folders even if DataLocation was previously set to e.g. D:\\ or Documents.
+    """
+    norm_root = os.path.normpath(data_root)
+    if not norm_root or not os.path.isdir(norm_root):
+        return
+
+    if is_protected_system_or_root_path(norm_root):
+        log(f"[SAFEGUARD] Protected or root path detected ({norm_root}) — skipping folder tree deletion; removing only verified WT Tools DB/backup files.")
+        data_sub = os.path.join(norm_root, "Data")
+        if os.path.isdir(data_sub):
+            for fname in ("manual_biller.db", "manual_biller.db-wal", "manual_biller.db-shm", "admin_auth.json", "formator_config.json"):
+                fp = os.path.join(data_sub, fname)
+                if os.path.isfile(fp):
+                    try:
+                        os.remove(fp)
+                        log(f"[OK] Removed {fp}")
+                    except Exception:
+                        pass
+            for sub in ("autopilot", "logs"):
+                sp = os.path.join(data_sub, sub)
+                if os.path.isdir(sp):
+                    shutil.rmtree(sp, ignore_errors=True)
+            try:
+                if not os.listdir(data_sub):
+                    os.rmdir(data_sub)
+            except Exception:
+                pass
+        backups_sub = os.path.join(norm_root, "Backups")
+        if os.path.isdir(backups_sub):
+            for pattern in ("pre_upgrade_*.db", "manual_biller_backup_*.db"):
+                for bf in glob.glob(os.path.join(backups_sub, pattern)):
+                    try:
+                        os.remove(bf)
+                    except Exception:
+                        pass
+            try:
+                if not os.listdir(backups_sub):
+                    os.rmdir(backups_sub)
+            except Exception:
+                pass
+        return
+
+    # Dedicated WT Tools data folder: delete ONLY known WT Tools subdirectories & files
+    for sub in WT_DATA_SUBDIRS:
+        sub_path = os.path.join(norm_root, sub)
+        if os.path.isdir(sub_path):
+            shutil.rmtree(sub_path, ignore_errors=True)
+            log(f"[OK] Deleted WT Tools folder: {sub_path}")
+
+    for fname in WT_DATA_FILES:
+        fpath = os.path.join(norm_root, fname)
+        if os.path.isfile(fpath):
+            try:
+                os.remove(fpath)
+                log(f"[OK] Removed file: {fpath}")
+            except Exception:
+                pass
+
+    # Remove parent data_root ONLY if it is now completely empty
+    try:
+        if os.path.isdir(norm_root) and not os.listdir(norm_root):
+            os.rmdir(norm_root)
+            log(f"[OK] Removed empty data folder: {norm_root}")
+        elif os.path.isdir(norm_root):
+            log(f"[SAFEGUARD] Preserved non-WT files remaining inside: {norm_root}")
+    except Exception:
+        pass
+
+
 def run_uninstall_pipeline(
     dest_dir: str,
     data_root: str = "",
@@ -1036,20 +1195,19 @@ def run_uninstall_pipeline(
                         pass
         cleanup_old_exe_files(dest_dir, log)
         try:
-            if not os.listdir(dest_dir):
+            if not is_protected_system_or_root_path(dest_dir) and not os.listdir(dest_dir):
                 os.rmdir(dest_dir)
                 log(f"[OK] Removed empty install directory: {dest_dir}")
         except Exception:
             pass
 
-    # Handle Data Folder
+    # Handle Data Folder (targeted & drive-safe)
     progress_cb(75, "Checking business data & invoices...")
     if keep_data:
         log(f"[OK] Preserved bills database, invoices & backups in: {data_root or '(default Documents)'}")
     else:
         if data_root and os.path.isdir(data_root):
-            shutil.rmtree(data_root, ignore_errors=True)
-            log(f"[OK] Deleted data folder: {data_root}")
+            _purge_wt_data_safely(data_root, log=log)
         cfg_path = storage_cfg_path or get_storage_config_file()
         if os.path.isfile(cfg_path):
             try:
@@ -1101,7 +1259,7 @@ def maybe_relaunch_uninstaller_from_temp(dest_dir: str, args: argparse.Namespace
 def run_gui_wizard(args: argparse.Namespace):
     enable_dpi_awareness()
     import tkinter as tk
-    from tkinter import filedialog, messagebox, scrolledtext, ttk
+    from tkinter import filedialog, messagebox, scrolledtext, simpledialog, ttk
 
     # Close PyInstaller native splash if present
     try:
@@ -1118,8 +1276,11 @@ def run_gui_wizard(args: argparse.Namespace):
         target_dir = args.uninstall_target or args.dir or existing.get("install_dir") or get_default_install_dir()
         if maybe_relaunch_uninstaller_from_temp(target_dir, args):
             return
-        data_dir = args.data_dir or existing.get("data_dir") or get_default_data_dir()[0]
-        _launch_uninstall_gui(tk, ttk, messagebox, scrolledtext, target_dir, data_dir, curr_dir, bundle_dir)
+        data_dir = args.data_dir or read_existing_data_dir() or existing.get("data_dir") or get_default_data_dir()[0]
+        _launch_uninstall_gui(
+            tk, ttk, messagebox, scrolledtext, simpledialog,
+            target_dir, data_dir, curr_dir, bundle_dir, initial_purge=bool(args.purge_data)
+        )
         return
 
     class WTToolsSetupWizard(tk.Tk):
@@ -1483,11 +1644,12 @@ def run_gui_wizard(args: argparse.Namespace):
         def _switch_to_uninstall(self):
             if self._busy:
                 return
+            from tkinter import simpledialog
             self.destroy()
             _launch_uninstall_gui(
-                tk, ttk, messagebox, scrolledtext,
+                tk, ttk, messagebox, scrolledtext, simpledialog,
                 self.existing.get("install_dir") or self.install_dir_var.get(),
-                self.existing.get("data_dir") or self.data_dir_var.get(),
+                read_existing_data_dir() or self.existing.get("data_dir") or self.data_dir_var.get(),
                 self.curr_dir, self.bundle_dir
             )
 
@@ -1645,16 +1807,28 @@ def run_gui_wizard(args: argparse.Namespace):
     app.mainloop()
 
 
-def _launch_uninstall_gui(tk, ttk, messagebox, scrolledtext, dest_dir: str, data_dir: str, curr_dir: str, bundle_dir: str):
+def _launch_uninstall_gui(
+    tk,
+    ttk,
+    messagebox,
+    scrolledtext,
+    simpledialog,
+    dest_dir: str,
+    data_dir: str,
+    curr_dir: str,
+    bundle_dir: str,
+    initial_purge: bool = False,
+):
     class WTToolsUninstaller(tk.Tk):
         def __init__(self):
             super().__init__()
             self.title(f"Uninstall {APP_NAME}")
             self.configure(bg="#0F172A")
-            self.minsize(600, 440)
+            self.minsize(640, 500)
             self._busy = False
             self._queue: queue.Queue = queue.Queue()
-            self.keep_data_var = tk.BooleanVar(value=True)
+            # Safe by default: opt-in deletion is UNCHECKED!
+            self.delete_data_var = tk.BooleanVar(value=bool(initial_purge))
 
             icon_path = resolve_icon_src(curr_dir, bundle_dir)
             if icon_path:
@@ -1671,17 +1845,33 @@ def _launch_uninstall_gui(tk, ttk, messagebox, scrolledtext, dest_dir: str, data
             body = tk.Frame(self, bg="#0F172A", padx=24, pady=16)
             body.pack(fill="both", expand=True)
 
-            tk.Label(body, text=f"Program Folder: {dest_dir}", font=("Segoe UI", 10), fg="#E2E8F0", bg="#0F172A", anchor="w").pack(fill="x", pady=(0, 6))
-            tk.Label(body, text=f"Data & Invoices Folder: {data_dir}", font=("Segoe UI", 10), fg="#94A3B8", bg="#0F172A", anchor="w").pack(fill="x", pady=(0, 12))
+            tk.Label(
+                body, text=f"Program Folder: {dest_dir}",
+                font=("Segoe UI", 10), fg="#E2E8F0", bg="#0F172A",
+                anchor="w", wraplength=580, justify="left"
+            ).pack(fill="x", pady=(0, 6))
+            tk.Label(
+                body, text=f"Data & Invoices Folder: {data_dir}",
+                font=("Segoe UI", 10), fg="#94A3B8", bg="#0F172A",
+                anchor="w", wraplength=580, justify="left"
+            ).pack(fill="x", pady=(0, 12))
 
             tk.Checkbutton(
                 body,
-                text="Keep my bills database, invoices & backups (Recommended)",
-                variable=self.keep_data_var,
-                bg="#1E293B", fg="#6EE7B7", selectcolor="#0F172A",
-                activebackground="#1E293B", activeforeground="#6EE7B7",
-                font=("Segoe UI", 10, "bold"), padx=10, pady=8
-            ).pack(fill="x", pady=(0, 12))
+                text="Also permanently delete WT Tools database, invoices & backups",
+                variable=self.delete_data_var,
+                command=self._refresh_delete_notice,
+                bg="#1E293B", fg="#FCA5A5", selectcolor="#7F1D1D",
+                activebackground="#1E293B", activeforeground="#FECACA",
+                font=("Segoe UI", 10, "bold"), padx=10, pady=8, anchor="w"
+            ).pack(fill="x", pady=(0, 6))
+
+            self.lbl_data_notice = tk.Label(
+                body, text="", font=("Segoe UI", 9),
+                bg="#0F172A", fg="#6EE7B7", anchor="w", wraplength=580, justify="left", pady=4
+            )
+            self.lbl_data_notice.pack(fill="x", pady=(0, 10))
+            self._refresh_delete_notice()
 
             self.prog = ttk.Progressbar(body, orient="horizontal", mode="determinate")
             self.prog.pack(fill="x", pady=(0, 8))
@@ -1695,6 +1885,29 @@ def _launch_uninstall_gui(tk, ttk, messagebox, scrolledtext, dest_dir: str, data
             self.btn_go = tk.Button(footer, text="Uninstall Now", command=self._start, bg="#DC2626", fg="white", font=("Segoe UI", 10, "bold"), relief="flat", padx=18, pady=6)
             self.btn_go.pack(side="right")
 
+        def _refresh_delete_notice(self):
+            if not self.delete_data_var.get():
+                self.lbl_data_notice.config(
+                    text="Safe Mode (Recommended): Your bills database, invoices & backups will be preserved untouched.",
+                    fg="#6EE7B7", bg="#0F172A"
+                )
+            elif is_protected_system_or_root_path(data_dir):
+                self.lbl_data_notice.config(
+                    text=(
+                        f"Protected/root path detected ({data_dir}): ONLY WT Tools database & backup files inside "
+                        "Data\\ and Backups\\ will be deleted. Unrelated files/folders on this drive will NEVER be touched."
+                    ),
+                    fg="#FDE68A", bg="#451A03"
+                )
+            else:
+                self.lbl_data_notice.config(
+                    text=(
+                        f"WARNING: Checking this will delete ONLY WT Tools folders "
+                        f"({', '.join(WT_DATA_SUBDIRS)}) inside {data_dir}. Other files/folders will not be touched."
+                    ),
+                    fg="#FECACA", bg="#450A0A"
+                )
+
         def _append(self, msg: str):
             self.log_box.config(state="normal")
             self.log_box.insert("end", msg + "\n")
@@ -1702,15 +1915,23 @@ def _launch_uninstall_gui(tk, ttk, messagebox, scrolledtext, dest_dir: str, data
             self.log_box.config(state="disabled")
 
         def _start(self):
-            keep = self.keep_data_var.get()
-            if not keep:
-                confirm = messagebox.askyesno(
-                    "Confirm Permanent Data Deletion",
-                    f"WARNING: You unchecked 'Keep my bills database'.\n\n"
-                    f"This will PERMANENTLY DELETE all bills, customers, invoices, and backups in:\n{data_dir}\n\n"
-                    f"Are you 100% sure?"
+            delete_data = bool(self.delete_data_var.get())
+            keep = not delete_data
+            if delete_data:
+                scope_msg = (
+                    "ONLY WT Tools database & backup files inside Data\\ and Backups\\ (unrelated drive files are protected)."
+                    if is_protected_system_or_root_path(data_dir)
+                    else f"ONLY WT Tools folders ({', '.join(WT_DATA_SUBDIRS)}) inside:\n{data_dir}"
                 )
-                if not confirm:
+                typed = simpledialog.askstring(
+                    "Confirm Permanent Data Deletion",
+                    f"You selected to permanently delete WT Tools business data.\n\n"
+                    f"Scope: {scope_msg}\n\n"
+                    f"Type DELETE in all caps to confirm:",
+                    parent=self,
+                )
+                if (typed or "").strip() != "DELETE":
+                    messagebox.showinfo("Data Preserved", "Deletion was not confirmed. Check the box off or type DELETE to confirm.")
                     return
             if dest_dir and os.path.isdir(dest_dir) and not check_dir_writable(dest_dir) and not is_admin():
                 fwd = ["--uninstall", "--uninstall-target", dest_dir, "--data-dir", data_dir]
@@ -1811,7 +2032,7 @@ def main():
             existing = detect_existing_installation()
             if args.uninstall:
                 target_dir = args.uninstall_target or args.dir or existing.get("install_dir") or get_default_install_dir()
-                data_dir = args.data_dir or existing.get("data_dir") or get_default_data_dir()[0]
+                data_dir = args.data_dir or read_existing_data_dir() or existing.get("data_dir") or get_default_data_dir()[0]
                 run_uninstall_pipeline(
                     dest_dir=target_dir,
                     data_root=data_dir,

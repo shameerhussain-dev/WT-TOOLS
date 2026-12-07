@@ -204,6 +204,11 @@
       gap: 6px;
     }
 
+    .btn-icon {
+      width: 14px;
+      height: 14px;
+      flex-shrink: 0;
+    }
     .btn {
       padding: 5px 12px;
       border-radius: var(--radius-sm);
@@ -845,9 +850,11 @@ code, pre, .mono {
           <option value="live">Live Production (awan-traders.com)</option>
         </select>
         <button id="btnServerToggle" class="btn-server" onclick="toggleServer()">
+          <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
           <span>Start Test Server</span>
         </button>
         <button id="btnAiHeader" class="btn-ai-header" onclick="openAiModal()">
+          <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"></path></svg>
           <span>AI Handwriting Copilot</span>
         </button>
       </div>
@@ -1166,9 +1173,25 @@ code, pre, .mono {
       });
     }
 
-    function onEnvChanged() {
-      const env = document.getElementById('targetEnvSelect').value;
-      logToConsole(`Target environment switched to: ${env === 'test' ? 'Local Test Simulator' : 'Live Production (awan-traders.com)'}`, 'info');
+    function applySavedTargetEnv(envVal) {
+      const sel = document.getElementById('targetEnvSelect');
+      if (!sel) return;
+      let clean = (envVal === 'live' || envVal === 'test') ? envVal : null;
+      if (!clean) {
+        try {
+          const s = localStorage.getItem('wt-ap-target-env');
+          if (s === 'live' || s === 'test') clean = s;
+        } catch (e) {}
+      }
+      if (clean) sel.value = clean;
+      try { localStorage.setItem('wt-ap-target-env', sel.value); } catch (e) {}
+    }
+
+    async function onEnvChanged() {
+      const env = document.getElementById('targetEnvSelect').value === 'live' ? 'live' : 'test';
+      try { localStorage.setItem('wt-ap-target-env', env); } catch (e) {}
+      try { await window.pywebview.api.set_target_env(env); } catch (e) {}
+      logToConsole(`Target environment remembered: ${env === 'test' ? 'Local Test Simulator' : 'Live Production (awan-traders.com)'}`, 'info');
     }
 
     function clearLogs() {
@@ -1188,6 +1211,7 @@ code, pre, .mono {
     }
 
     async function loadInitialData() {
+      applySavedTargetEnv();
       try {
         const res = await window.pywebview.api.get_current_state();
         updateUIWithState(res);
@@ -1198,6 +1222,7 @@ code, pre, .mono {
 
     function updateUIWithState(data) {
       if (!data) return;
+      if (data.target_env) applySavedTargetEnv(data.target_env);
       document.getElementById('filePathDisplay').innerText = data.filename || 'No file loaded';
       
       const meta = data.metadata || {};
